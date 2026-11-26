@@ -1,0 +1,24 @@
+[
+  {
+    "accessControlId": 1,
+    "accessName": "本地模拟门禁",
+    "ipAddress": "mock-door-1",
+    "users": [
+      {
+        "syncRecordId": 1001,
+        "id": 42,
+        "username": "debug-user",
+        "fullName": "调试用户",
+        "active": true,
+        "operation": "UPSERT"
+      },
+      {
+        "syncRecordId": 1002,
+        "id": 43,
+        "username": "old-debug-user",
+        "fullName": "旧调试用户",
+        "operation": "DELETE"
+      }
+    ]
+  }
+]

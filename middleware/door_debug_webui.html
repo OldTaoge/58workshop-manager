@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>58 门禁实验台</title>
+  <style>
+    :root {
+      --ink: #17202a;
+      --muted: #697586;
+      --line: #d9e0e8;
+      --paper: #f4f6f8;
+      --panel: #ffffff;
+      --navy: #17324d;
+      --cyan: #0e8a9a;
+      --cyan-soft: #e2f3f5;
+      --orange: #c66a22;
+      --orange-soft: #fff0e4;
+      --green: #19734a;
+      --green-soft: #e5f5ec;
+      --red: #a63e42;
+      --red-soft: #fbeaec;
+      --shadow: 0 5px 18px rgba(23, 32, 42, .07);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--paper); font: 14px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif; }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    .topbar { background: var(--navy); color: #fff; min-height: 70px; display: flex; align-items: center; justify-content: space-between; padding: 0 30px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-mark { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid rgba(255,255,255,.55); border-radius: 7px; font-weight: 800; letter-spacing: 0; }
+    .brand h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 0; }
+    .brand small { display: block; color: #b7c9d9; font-size: 11px; }
+    .health { display: flex; align-items: center; gap: 8px; color: #d7e4ee; font-size: 12px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: #69d29f; box-shadow: 0 0 0 3px rgba(105,210,159,.18); }
+    .dot.bad { background: #f09a86; box-shadow: 0 0 0 3px rgba(240,154,134,.18); }
+    main { width: min(1360px, calc(100% - 48px)); margin: 26px auto 44px; }
+    .intro { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin-bottom: 20px; }
+    .intro h2 { margin: 0; font-size: 26px; letter-spacing: 0; }
+    .intro p { margin: 5px 0 0; color: var(--muted); }
+    .badge { display: inline-flex; align-items: center; gap: 7px; padding: 7px 11px; border: 1px solid var(--line); background: var(--panel); border-radius: 7px; color: var(--muted); white-space: nowrap; }
+    .notice { display: flex; gap: 10px; align-items: flex-start; border-left: 4px solid var(--orange); background: var(--orange-soft); color: #724018; padding: 12px 14px; margin-bottom: 18px; border-radius: 5px; }
+    .notice strong { color: #61320f; }
+    .layout { display: grid; grid-template-columns: minmax(300px, 370px) minmax(0, 1fr); gap: 18px; align-items: start; }
+    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 17px 18px 13px; border-bottom: 1px solid #edf0f3; }
+    .panel-head h3 { margin: 0; font-size: 15px; letter-spacing: 0; }
+    .panel-head p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
+    .panel-body { padding: 17px 18px 19px; }
+    .field { margin-bottom: 13px; }
+    .field label { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px; color: #435161; font-size: 12px; font-weight: 600; }
+    .field input, .field select, textarea { width: 100%; border: 1px solid #cbd4df; border-radius: 5px; background: #fff; color: var(--ink); padding: 9px 10px; outline: none; }
+    .field input:focus, .field select:focus, textarea:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(14,138,154,.12); }
+    .split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .mode { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 14px; }
+    .mode button { border: 1px solid var(--line); background: #fff; color: var(--muted); padding: 8px 6px; border-radius: 5px; }
+    .mode button.active { background: var(--cyan-soft); color: #08616c; border-color: #87c9d0; font-weight: 700; }
+    .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0 4px; border-top: 1px solid #edf0f3; }
+    .switch-row label { color: #435161; font-weight: 600; font-size: 12px; }
+    .switch { position: relative; width: 42px; height: 23px; flex: 0 0 auto; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider { position: absolute; inset: 0; background: #cbd4df; border-radius: 20px; transition: .15s; }
+    .slider:before { content: ""; position: absolute; width: 17px; height: 17px; left: 3px; top: 3px; background: white; border-radius: 50%; transition: .15s; box-shadow: 0 1px 3px rgba(0,0,0,.22); }
+    .switch input:checked + .slider { background: var(--orange); }
+    .switch input:checked + .slider:before { transform: translateX(19px); }
+    .advanced { border-top: 1px solid #edf0f3; margin-top: 12px; padding-top: 10px; }
+    .advanced summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+    .button-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+    .btn { border: 1px solid transparent; border-radius: 5px; padding: 9px 13px; font-weight: 700; transition: .15s; }
+    .btn:disabled { cursor: not-allowed; opacity: .48; }
+    .btn-primary { background: var(--cyan); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: #08727f; }
+    .btn-secondary { background: #fff; border-color: #bdc8d4; color: #344354; }
+    .btn-secondary:hover:not(:disabled) { border-color: var(--cyan); color: var(--cyan); }
+    .btn-danger { background: var(--red-soft); border-color: #e4afb4; color: var(--red); }
+    .btn-danger:hover:not(:disabled) { background: #f5d9dc; }
+    .btn-orange { background: var(--orange); color: #fff; }
+    .btn-orange:hover:not(:disabled) { background: #a95617; }
+    .right-stack { display: grid; gap: 18px; }
+    .user-grid { display: grid; grid-template-columns: 1fr 1fr 1.4fr 90px; gap: 10px; }
+    .user-grid .field { margin-bottom: 0; }
+    .user-grid .full { grid-column: span 2; }
+    .photo-row { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding-top: 13px; border-top: 1px solid #edf0f3; }
+    .file-button { display: inline-flex; align-items: center; gap: 7px; border: 1px solid #bdc8d4; border-radius: 5px; padding: 8px 11px; background: #fff; color: #344354; font-weight: 700; cursor: pointer; }
+    .file-button:hover { border-color: var(--cyan); color: var(--cyan); }
+    .file-button input { display: none; }
+    .photo-preview { width: 48px; height: 48px; display: none; object-fit: cover; border: 1px solid #cbd4df; border-radius: 5px; background: #f8fafb; }
+    .photo-meta { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+    .check { display: flex; align-items: center; gap: 7px; height: 38px; padding-top: 17px; color: var(--muted); font-size: 12px; }
+    .check input { width: 15px; height: 15px; accent-color: var(--cyan); }
+    .table-wrap { overflow: auto; max-height: 315px; }
+    table { border-collapse: collapse; width: 100%; min-width: 560px; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #edf0f3; white-space: nowrap; }
+    th { position: sticky; top: 0; background: #f8fafb; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+    td { color: #344354; }
+    .empty { padding: 32px 14px; color: var(--muted); text-align: center; }
+    .status-chip { display: inline-block; padding: 3px 7px; border-radius: 4px; background: var(--green-soft); color: var(--green); font-size: 11px; }
+    .status-chip.off { background: #eef1f4; color: var(--muted); }
+    .log-list { max-height: 230px; overflow: auto; }
+    .log { display: grid; grid-template-columns: 64px 64px minmax(0,1fr); gap: 10px; padding: 9px 0; border-bottom: 1px solid #edf0f3; font-size: 12px; }
+    .log-time { color: var(--muted); font-variant-numeric: tabular-nums; }
+    .log-action { color: var(--navy); font-weight: 700; }
+    .log.ok .log-action { color: var(--green); }
+    .log.fail .log-action { color: var(--red); }
+    .log-detail { color: #526171; overflow-wrap: anywhere; }
+    .toast { position: fixed; right: 22px; bottom: 22px; z-index: 5; min-width: 230px; max-width: min(420px, calc(100% - 44px)); padding: 12px 14px; border-radius: 6px; color: white; background: var(--navy); box-shadow: var(--shadow); opacity: 0; transform: translateY(8px); pointer-events: none; transition: .2s; }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    .toast.bad { background: var(--red); }
+    @media (max-width: 950px) { main { width: min(100% - 28px, 700px); } .layout { grid-template-columns: 1fr; } }
+    @media (max-width: 620px) { .topbar { padding: 0 16px; } .health { display: none; } main { width: calc(100% - 20px); margin-top: 17px; } .intro { display: block; } .intro .badge { margin-top: 13px; } .user-grid { grid-template-columns: 1fr 1fr; } .user-grid .full { grid-column: span 2; } .button-row .btn { flex: 1 1 auto; } }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><div class="brand-mark">58</div><div><h1>门禁实验台</h1><small>Door controller test console</small></div></div>
+    <div class="health"><span id="healthDot" class="dot"></span><span id="healthText">本地服务在线</span></div>
+  </header>
+  <main>
+    <section class="intro">
+      <div><h2>连接、查询、验证</h2><p>面向单台设备的快速测试面板，凭据只保存在当前进程内存。</p></div>
+      <div class="badge"><span id="modeBadge">MOCK</span><span id="connectionBadge">未连接</span></div>
+    </section>
+    <div class="notice"><strong>写入保护</strong><span>真实设备只有在服务启动时加入 <code>--allow-writes</code>，并打开下方写入开关后才会执行新增或删除。Mock 模式可直接验证完整流程。</span></div>
+    <div class="layout">
+      <section class="panel">
+        <div class="panel-head"><div><h3>设备连接</h3><p>先保存配置，再登录设备</p></div><span id="configState" class="status-chip off">未配置</span></div>
+        <div class="panel-body">
+          <div class="mode"><button type="button" data-mode="mock" class="active">本地 Mock</button><button type="button" data-mode="real">真实设备</button></div>
+          <div class="field"><label for="address">设备地址</label><input id="address" value="mock-door-1" placeholder="例如 192.168.3.2"></div>
+          <div class="split">
+            <div class="field"><label for="username">用户名</label><input id="username" value="admin" autocomplete="username"></div>
+            <div class="field"><label for="password">密码</label><input id="password" type="password" autocomplete="current-password" placeholder="仅保存在内存"></div>
+          </div>
+          <div class="switch-row"><label for="writeEnabled">允许执行真实写入</label><label class="switch"><input id="writeEnabled" type="checkbox"><span class="slider"></span></label></div>
+          <details class="advanced"><summary>高级连接参数</summary><div class="split" style="margin-top:12px"><div class="field"><label for="security">security</label><input id="security" placeholder="可选"></div><div class="field"><label for="iv">iv</label><input id="iv" type="password" placeholder="可选"></div></div><div class="field"><label for="faceToken">face token</label><input id="faceToken" type="password" placeholder="设备需要时填写"></div><label class="check" style="padding-top:0"><input id="verifyTls" type="checkbox">验证设备 TLS 证书</label></details>
+          <div class="button-row"><button id="saveBtn" class="btn btn-secondary">保存配置</button><button id="loginBtn" class="btn btn-primary">登录设备</button><button id="resetBtn" class="btn btn-secondary">重置</button></div>
+        </div>
+      </section>
+      <div class="right-stack">
+        <section class="panel">
+          <div class="panel-head"><div><h3>用户测试</h3><p>使用测试账号验证新增与删除</p></div><button id="searchBtn" class="btn btn-secondary">刷新用户</button></div>
+          <div class="panel-body">
+            <div class="user-grid">
+              <div class="field"><label for="employeeNo">工号</label><input id="employeeNo" placeholder="例如 debug-001"></div>
+              <div class="field"><label for="userName">账号</label><input id="userName" placeholder="例如 test-user"></div>
+              <div class="field"><label for="fullName">姓名</label><input id="fullName" placeholder="例如 测试用户"></div>
+              <label class="check"><input id="active" type="checkbox" checked>启用</label>
+            </div>
+            <div class="photo-row"><label class="file-button">选择人脸图片<input id="faceFile" type="file" accept="image/jpeg,image/png"></label><img id="photoPreview" class="photo-preview" alt="图片预览"><span id="photoMeta" class="photo-meta">未选择图片，支持 JPG / PNG，最大 5 MiB</span></div>
+            <div class="button-row"><button id="upsertBtn" class="btn btn-orange">写入用户</button><button id="uploadFaceBtn" class="btn btn-primary">上传人脸图片</button><button id="viewFaceBtn" class="btn btn-secondary">查看设备人脸</button><button id="deleteBtn" class="btn btn-danger">删除用户</button></div>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><div><h3>设备用户</h3><p id="userCount">尚未查询</p></div><span class="status-chip">SEARCH</span></div>
+          <div class="table-wrap"><table><thead><tr><th>Employee No.</th><th>姓名</th><th>状态</th><th>人脸</th></tr></thead><tbody id="userTable"><tr><td colspan="4" class="empty">点击“刷新用户”获取设备列表</td></tr></tbody></table></div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><div><h3>操作日志</h3><p>只显示当前页面会话</p></div><span id="logCount" class="status-chip off">0</span></div><div id="logList" class="panel-body log-list"><div class="empty">暂无操作</div></div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <div id="toast" class="toast"></div>
+  <script>
+    const $ = id => document.getElementById(id);
+    let mode = 'mock';
+    let toastTimer;
+    let selectedImageData = '';
+    let selectedFilename = '';
+    function showToast(message, bad = false) { const el = $('toast'); el.textContent = message; el.className = 'toast show' + (bad ? ' bad' : ''); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.className = 'toast', 3200); }
+    function setMode(next) { mode = next; document.querySelectorAll('[data-mode]').forEach(btn => btn.classList.toggle('active', btn.dataset.mode === next)); $('modeBadge').textContent = next.toUpperCase(); if (next === 'mock' && !$('address').value) $('address').value = 'mock-door-1'; }
+    document.querySelectorAll('[data-mode]').forEach(btn => btn.addEventListener('click', () => setMode(btn.dataset.mode)));
+    function configPayload() { return { address: $('address').value, username: $('username').value, password: $('password').value, mock: mode === 'mock', verifyTls: $('verifyTls').checked, security: $('security').value, iv: $('iv').value, faceToken: $('faceToken').value, writeEnabled: $('writeEnabled').checked }; }
+    async function api(path, body) { const response = await fetch(path, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body || {}) }); const data = await response.json(); if (!response.ok || !data.ok) throw new Error(data.error || '请求失败'); if (data.state) render(data.state); return data; }
+    async function saveConfig(silent = false) { const data = await api('/api/config', configPayload()); if (!silent) showToast(data.result.message); return data; }
+    async function login() { try { await saveConfig(true); const data = await api('/api/login'); showToast(data.result.message); } catch (err) { showToast(err.message, true); } }
+    async function search() { try { await saveConfig(true); const data = await api('/api/search', { maxResults: 100 }); renderUsers(data.result.users || []); showToast('查询完成'); } catch (err) { showToast(err.message, true); } }
+    function userPayload() { return { user: { employeeNo: $('employeeNo').value, username: $('userName').value, fullName: $('fullName').value, active: $('active').checked } }; }
+    async function writeUser(deleteMode) { try { await saveConfig(true); const data = await api(deleteMode ? '/api/users/delete' : '/api/users/upsert', userPayload()); showToast(data.result.message); await search(); } catch (err) { showToast(err.message, true); } }
+    async function uploadFace() { if (!selectedImageData) { showToast('请先选择人脸图片', true); return; } try { await saveConfig(true); const data = await api('/api/users/face', {...userPayload(), imageData: selectedImageData, filename: selectedFilename}); showToast(data.result.message); await search(); } catch (err) { showToast(err.message, true); } }
+    async function viewFace() { const employeeNo = $('employeeNo').value.trim(); if (!employeeNo) { showToast('请先填写工号', true); return; } try { await saveConfig(true); const response = await fetch(`/api/users/face?employeeNo=${encodeURIComponent(employeeNo)}`, {cache:'no-store'}); if (!response.ok) { let message = '读取设备人脸失败'; try { const data = await response.json(); message = data.error || message; } catch (_) {} throw new Error(message); } const blob = await response.blob(); if (window.__faceObjectUrl) URL.revokeObjectURL(window.__faceObjectUrl); window.__faceObjectUrl = URL.createObjectURL(blob); $('photoPreview').src = window.__faceObjectUrl; $('photoPreview').style.display = 'block'; $('photoMeta').textContent = `${employeeNo} · 设备当前人脸`; showToast('已读取设备当前人脸'); } catch (err) { showToast(err.message, true); } }
+    async function reset() { try { const data = await api('/api/reset'); showToast(data.result.message); renderUsers([]); selectedImageData = ''; selectedFilename = ''; $('photoPreview').style.display = 'none'; $('photoMeta').textContent = '未选择图片，支持 JPG / PNG，最大 5 MiB'; } catch (err) { showToast(err.message, true); } }
+    function renderUsers(users) { $('userCount').textContent = users.length ? `当前 ${users.length} 个用户` : '没有用户'; $('userTable').innerHTML = users.length ? users.map(user => `<tr><td>${esc(user.employeeNo || '-')}</td><td>${esc(user.name || user.fullName || '-')}</td><td><span class="status-chip ${user.Valid && user.Valid.enable === false ? 'off' : ''}">${user.Valid && user.Valid.enable === false ? '禁用' : '启用'}</span></td><td>${Number(user.numOfFace || 0) > 0 ? '<span class="status-chip">已登记</span>' : '<span class="status-chip off">无</span>'}</td></tr>`).join('') : '<tr><td colspan="4" class="empty">设备暂无用户</td></tr>'; }
+    function render(state) { $('modeBadge').textContent = state.mock ? 'MOCK' : 'REAL'; $('connectionBadge').textContent = state.connected ? '已连接' : '未连接'; $('connectionBadge').style.color = state.connected ? 'var(--green)' : 'var(--muted)'; $('configState').textContent = state.address ? '已配置' : '未配置'; $('configState').className = 'status-chip' + (state.address ? '' : ' off'); $('writeEnabled').checked = !!state.writeEnabled; renderUsers(state.users || []); $('logCount').textContent = String((state.logs || []).length); $('logList').innerHTML = state.logs && state.logs.length ? state.logs.map(log => `<div class="log ${log.ok ? 'ok' : 'fail'}"><span class="log-time">${esc(log.time)}</span><span class="log-action">${esc(log.action)}</span><span class="log-detail">${esc(log.detail)}</span></div>`).join('') : '<div class="empty">暂无操作</div>'; }
+    function esc(value) { return String(value ?? '').replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c])); }
+    async function loadState() { try { const response = await fetch('/api/state'); const data = await response.json(); render(data.state); setMode(data.state.mock ? 'mock' : 'real'); } catch (err) { $('healthDot').classList.add('bad'); $('healthText').textContent = '服务不可用'; } }
+    async function pollHealth() { try { const response = await fetch('/api/health', {cache:'no-store'}); if (!response.ok) throw new Error(); $('healthDot').classList.remove('bad'); $('healthText').textContent = '本地服务在线'; } catch (err) { $('healthDot').classList.add('bad'); $('healthText').textContent = '服务不可用'; } }
+    $('saveBtn').addEventListener('click', () => saveConfig().catch(err => showToast(err.message, true)));
+    $('faceFile').addEventListener('change', event => { const file = event.target.files && event.target.files[0]; if (!file) return; if (file.size > 5 * 1024 * 1024) { event.target.value = ''; showToast('图片不能超过 5 MiB', true); return; } if (!['image/jpeg','image/png'].includes(file.type)) { event.target.value = ''; showToast('只支持 JPG 或 PNG 图片', true); return; } const reader = new FileReader(); reader.onload = () => { selectedImageData = reader.result; selectedFilename = file.name; $('photoPreview').src = selectedImageData; $('photoPreview').style.display = 'block'; $('photoMeta').textContent = `${file.name} · ${(file.size / 1024).toFixed(1)} KiB`; }; reader.readAsDataURL(file); });
+    $('loginBtn').addEventListener('click', login); $('searchBtn').addEventListener('click', search); $('upsertBtn').addEventListener('click', () => writeUser(false)); $('uploadFaceBtn').addEventListener('click', uploadFace); $('viewFaceBtn').addEventListener('click', viewFace); $('deleteBtn').addEventListener('click', () => writeUser(true)); $('resetBtn').addEventListener('click', reset);
+    loadState(); pollHealth(); setInterval(pollHealth, 5000);
+  </script>
+</body>
+</html>

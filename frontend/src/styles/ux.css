@@ -1,0 +1,37 @@
+:root { --page-gap: 16px; --text-muted: #606266; }
+.el-container { min-width: 0; }
+.el-main { min-width: 0; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
+.toolbar .el-input { width: 220px; }
+.toolbar .el-select { width: 160px; }
+.toolbar .el-button, .task-card .card-actions .el-button { margin-left: 0; }
+.help-text { color: var(--text-muted); font-size: 13px; line-height: 1.6; margin: 8px 0 12px; }
+.pagination-row { display: flex; justify-content: flex-end; margin-top: 16px; }
+.task-cards { display: grid; gap: 12px; }
+.task-card { border: 1px solid var(--el-border-color-light); border-radius: 8px; padding: 16px; background: white; }
+.task-card h3 { font-size: 16px; margin: 0 0 10px; }
+.task-card p { margin: 8px 0; line-height: 1.5; }
+.task-card .card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.slot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-top: 12px; }
+.slot-grid .el-button { margin: 0; }
+.desktop-list { display: block; }
+.mobile-list { display: none; }
+.el-dialog { max-height: 92dvh; overflow-y: auto; }
+.el-dialog.is-fullscreen { max-height: 100dvh; }
+.el-dialog__footer { position: sticky; bottom: -16px; z-index: 2; background: white; padding-top: 16px; }
+.el-alert { margin-bottom: 12px; }
+@media (max-width: 767px) {
+  .desktop-list { display: none; }
+  .mobile-list { display: grid; }
+  .home, .room-reservation, .equipment, .usage-records, .access-control, .room-management, .workstation-management, .user-department-management, .announcement-management { padding: 0 !important; }
+  .el-card__body, .el-card__header { padding: 14px; }
+  .toolbar .el-input, .toolbar .el-select, .toolbar .el-date-editor { width: 100%; }
+  .el-pagination { flex-wrap: wrap; justify-content: center; row-gap: 8px; }
+  .el-drawer { width: 100% !important; }
+  .el-dialog { width: calc(100% - 20px) !important; margin: 10px auto !important; }
+  .el-dialog.is-fullscreen { width: 100% !important; margin: 0 !important; }
+  .el-dialog__footer { bottom: -16px; }
+  .profile-form .el-form-item { display: block; }
+  .profile-form .el-form-item__content { margin-left: 0 !important; }
+  .profile-form .el-form-item__label { float: none; }
+}
