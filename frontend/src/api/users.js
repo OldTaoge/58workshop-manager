@@ -27,6 +27,26 @@ export function createUser(data) {
   })
 }
 
+export function preprovisionOidcUser(data) {
+  return request({
+    url: '/users/preprovision-oidc',
+    method: 'post',
+    data
+  })
+}
+
+export function uploadUserAvatar(id, file) {
+  const formData = new FormData()
+  formData.append('file', file)
+  return request({
+    url: `/users/${id}/avatar`,
+    method: 'post',
+    data: formData,
+    headers: { 'Content-Type': 'multipart/form-data' },
+    silent: true
+  })
+}
+
 export function updateUser(id, data) {
   return request({
     url: `/users/${id}`,

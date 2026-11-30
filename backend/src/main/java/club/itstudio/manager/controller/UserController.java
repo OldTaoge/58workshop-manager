@@ -4,6 +4,7 @@ import club.itstudio.manager.dto.ApiResponse;
 import club.itstudio.manager.dto.UserProfileDto;
 import club.itstudio.manager.dto.UpdateOwnProfileRequest;
 import club.itstudio.manager.dto.ManageUserRequest;
+import club.itstudio.manager.dto.PreprovisionOidcUserRequest;
 import club.itstudio.manager.dto.UserSelectionDto;
 import club.itstudio.manager.dto.ManagedUserDto;
 import jakarta.validation.Valid;
@@ -90,6 +91,20 @@ public class UserController {
             User createdUser = userService.createUser(request.toUser());
             return ResponseEntity.status(HttpStatus.CREATED)
                     .body(ApiResponse.success("用户创建成功", ManagedUserDto.from(createdUser)));
+        } catch (RuntimeException e) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(ApiResponse.error(e.getMessage()));
+        }
+    }
+
+    @PostMapping("/preprovision-oidc")
+    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    public ResponseEntity<ApiResponse<ManagedUserDto>> preprovisionOidcUser(
+            @Valid @RequestBody PreprovisionOidcUserRequest request) {
+        try {
+            User createdUser = userService.createPreprovisionedOidcUser(request.toUser());
+            return ResponseEntity.status(HttpStatus.CREATED)
+                    .body(ApiResponse.success("预置统一认证用户创建成功", ManagedUserDto.from(createdUser)));
         } catch (RuntimeException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(ApiResponse.error(e.getMessage()));

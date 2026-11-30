@@ -56,21 +56,30 @@
           <template #header>
             <div class="header">
               <span style="font-weight: bold">用户列表</span>
-              <el-button
-                type="primary"
-                :disabled="writesDisabled"
-                @click="handleCreateUser"
-              >
-                <el-icon><Plus /></el-icon>
-                <span>新建本地用户</span>
-              </el-button>
+              <div class="header-user-actions">
+                <el-button
+                  type="primary"
+                  :disabled="writesDisabled"
+                  @click="handlePreprovisionOidcUser"
+                >
+                  <el-icon><Plus /></el-icon>
+                  <span>预置统一认证用户</span>
+                </el-button>
+                <el-button
+                  :disabled="writesDisabled"
+                  @click="handleCreateUser"
+                >
+                  <el-icon><Plus /></el-icon>
+                  <span>新建本地用户</span>
+                </el-button>
+              </div>
             </div>
           </template>
 
           <div class="toolbar">
             <el-input
               v-model="userFilters.keyword"
-              placeholder="搜索姓名、用户名、电话或邮箱"
+              placeholder="搜索姓名、学工号、用户名、电话或邮箱"
               clearable
               aria-label="搜索用户"
             />
@@ -128,7 +137,7 @@
             >
           </div>
           <p class="directory-note">
-            统一认证用户首次登录后自动进入目录；在这里分配部门和角色。本地账号需单独设置密码。
+            统一认证用户首次登录后自动进入目录，也可提前按学工号预置；在这里分配部门和角色。本地账号需单独设置密码。
           </p>
           <el-table
             :data="pagedUsers"
@@ -146,13 +155,18 @@
               </template>
             </el-table-column>
             <el-table-column prop="username" label="用户名" min-width="120" />
+            <el-table-column label="学工号" min-width="120">
+              <template #default="{ row }">
+                {{ row.oucId || '-' }}
+              </template>
+            </el-table-column>
             <el-table-column prop="fullName" label="姓名" min-width="120" />
-            <el-table-column label="账号来源" width="120"
+            <el-table-column label="账号来源" width="150"
               ><template #default="{ row }"
                 ><el-tag
                   size="small"
-                  :type="localAccount(row) ? 'info' : 'primary'"
-                  >{{ localAccount(row) ? '本地账号' : '统一认证' }}</el-tag
+                  :type="accountSourcePresentation(row).type"
+                  >{{ accountSourcePresentation(row).text }}</el-tag
                 ></template
               ></el-table-column
             >
@@ -262,8 +276,9 @@
                 <div>
                   <strong>{{ user.fullName }}</strong
                   ><small
-                    >{{ user.username }} ·
-                    {{ localAccount(user) ? '本地账号' : '统一认证' }}</small
+                    >{{ user.oucId ? `学工号 ${user.oucId} · ` : ''
+                    }}{{ user.username }} ·
+                    {{ accountSourcePresentation(user).text }}</small
                   >
                 </div>
                 <el-tag size="small" :type="user.active ? 'success' : 'info'">{{
@@ -661,75 +676,137 @@
       :validate-step="validateUserStep"
       :busy="actionSaving || avatarUploading"
       :error="managementError"
-      :summary="userForm.fullName || userForm.username || '未命名用户'"
-      :summary-detail="`${userForm.username || '待填写用户名'} · ${getRoleLabel(userForm.role)}`"
+      :summary="
+        userForm.fullName || userForm.oucId || userForm.username || '未命名用户'
+      "
+      :summary-detail="`${(editingPendingOidc ? userForm.oucId || '待填写学工号' : userForm.username || '待填写用户名')} · ${getRoleLabel(userForm.role)}`"
       submit-label="保存用户"
       @submit="handleSaveUser"
     >
       <template #default="{ step }">
         <el-form :model="userForm" label-position="top" @submit.prevent>
           <el-alert
-            v-if="!editingLocal"
-            title="此账号由统一认证平台维护用户名、姓名、邮箱和密码；这里可以设置部门、电话和系统角色。"
+            v-if="editingPendingOidc"
+            title="按学工号（ouc_id）在用户首次统一认证登录时自动认领绑定；不可用于本地密码登录。此处上传的照片在首次登录后不会被认证平台证件照覆盖。"
+            type="info"
+            :closable="false"
+          />
+          <el-alert
+            v-else-if="editingActiveOidc"
+            title="此账号由统一认证平台维护学工号、用户名、姓名、邮箱和密码；这里可以设置部门、电话和系统角色。"
             type="info"
             :closable="false"
           />
           <section class="management-grid" v-show="step === 0">
-            <el-form-item label="用户名" required>
-              <el-input
-                v-model="userForm.username"
-                :readonly="!editingLocal"
-                :maxlength="50"
-                placeholder="用于登录的用户名"
-              />
-            </el-form-item>
-            <el-form-item label="姓名" required>
-              <el-input
-                v-model="userForm.fullName"
-                :readonly="!editingLocal"
-                :maxlength="100"
-                placeholder="用户姓名"
-              />
-            </el-form-item>
-            <template v-if="!userForm.id">
-              <el-form-item label="密码" required>
+            <template v-if="editingPendingOidc">
+              <el-form-item label="学工号" required>
                 <el-input
-                  v-model="userForm.password"
-                  placeholder="设置登录密码"
-                  type="password"
-                  show-password
+                  v-model="userForm.oucId"
+                  :maxlength="50"
+                  placeholder="与统一认证 ouc_id 一致的学工号"
                 />
               </el-form-item>
-              <el-form-item label="确认密码" required>
+              <el-form-item label="姓名" required>
                 <el-input
-                  v-model="userForm.confirmPassword"
-                  placeholder="再次输入密码"
-                  type="password"
-                  show-password
+                  v-model="userForm.fullName"
+                  :maxlength="100"
+                  placeholder="用户姓名"
                 />
+              </el-form-item>
+              <el-form-item
+                v-if="!userForm.id"
+                label="照片 / 门禁人脸（选填，一步上传）"
+                class="management-wide"
+              >
+                <div class="avatar-upload-row">
+                  <el-avatar :size="80" :src="displayedAvatarUrl" />
+                  <el-upload
+                    :auto-upload="false"
+                    :show-file-list="false"
+                    :on-change="handlePendingAvatarSelect"
+                    accept="image/jpeg,image/png,image/gif,image/webp"
+                  >
+                    <el-button type="primary">{{
+                      pendingAvatarFile ? '重新选择照片' : '选择照片'
+                    }}</el-button>
+                  </el-upload>
+                  <el-button
+                    v-if="pendingAvatarFile"
+                    @click="clearPendingAvatar"
+                    >移除已选照片</el-button
+                  >
+                </div>
+                <p class="management-help">
+                  支持 JPG、PNG、GIF、WebP（不超过
+                  5MB），保存时一步创建账号并上传；首次统一认证登录不会被覆盖。
+                </p>
               </el-form-item>
             </template>
-            <template v-else-if="editingLocal">
-              <el-form-item label="密码设置" class="management-wide">
-                <el-switch v-model="changePassword" active-text="修改密码" />
+            <template v-else>
+              <el-form-item label="用户名" required>
+                <el-input
+                  v-model="userForm.username"
+                  :readonly="editingActiveOidc"
+                  :maxlength="50"
+                  placeholder="用于登录的用户名"
+                />
               </el-form-item>
-              <template v-if="changePassword">
-                <el-form-item label="新密码" required>
+              <el-form-item label="姓名" required>
+                <el-input
+                  v-model="userForm.fullName"
+                  :readonly="editingActiveOidc"
+                  :maxlength="100"
+                  placeholder="用户姓名"
+                />
+              </el-form-item>
+              <el-form-item label="学工号（选填）" class="management-wide">
+                <el-input
+                  v-model="userForm.oucId"
+                  :readonly="editingActiveOidc"
+                  :maxlength="50"
+                  placeholder="可选，用于匹配统一认证 ouc_id"
+                />
+              </el-form-item>
+              <template v-if="!userForm.id">
+                <el-form-item label="密码" required>
                   <el-input
-                    v-model="userForm.newPassword"
-                    placeholder="设置新的登录密码"
+                    v-model="userForm.password"
+                    placeholder="设置登录密码"
                     type="password"
                     show-password
                   />
                 </el-form-item>
-                <el-form-item label="确认新密码" required>
+                <el-form-item label="确认密码" required>
                   <el-input
-                    v-model="userForm.confirmNewPassword"
-                    placeholder="再次输入新密码"
+                    v-model="userForm.confirmPassword"
+                    placeholder="再次输入密码"
                     type="password"
                     show-password
                   />
                 </el-form-item>
+              </template>
+              <template v-else-if="editingLocal">
+                <el-form-item label="密码设置" class="management-wide">
+                  <el-switch v-model="changePassword" active-text="修改密码" />
+                </el-form-item>
+                <template v-if="changePassword">
+                  <el-form-item label="新密码" required>
+                    <el-input
+                      v-model="userForm.newPassword"
+                      placeholder="设置新的登录密码"
+                      type="password"
+                      show-password
+                    />
+                  </el-form-item>
+                  <el-form-item label="确认新密码" required>
+                    <el-input
+                      v-model="userForm.confirmNewPassword"
+                      placeholder="再次输入新密码"
+                      type="password"
+                      show-password
+                    />
+                  </el-form-item>
+                </template>
               </template>
             </template>
           </section>
@@ -737,7 +814,7 @@
             <el-form-item label="邮箱（选填）">
               <el-input
                 v-model="userForm.email"
-                :readonly="!editingLocal"
+                :readonly="editingActiveOidc"
                 :maxlength="100"
                 placeholder="联系邮箱"
               />
@@ -784,16 +861,13 @@
                   : '部门负责人和系统角色分别设置；降为普通用户后管理范围暂不生效，原分配保留'
               }}</small>
             </el-form-item>
-            <el-form-item label="头像（选填）" class="management-wide">
-              <div
-                style="
-                  display: flex;
-                  align-items: center;
-                  gap: 16px;
-                  flex-wrap: wrap;
-                "
-              >
-                <el-avatar :size="80" :src="userForm.avatarUrl" />
+            <el-form-item
+              v-if="!creatingPreprovisionOidc"
+              label="头像（选填）"
+              class="management-wide"
+            >
+              <div class="avatar-upload-row">
+                <el-avatar :size="80" :src="displayedAvatarUrl" />
                 <el-upload
                   v-if="userForm.id"
                   :action="uploadUrl"
@@ -801,18 +875,36 @@
                   :on-success="handleAvatarSuccess"
                   :on-error="handleAvatarError"
                   :before-upload="beforeAvatarUpload"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/gif,image/webp"
                 >
                   <el-button type="primary" :loading="avatarUploading"
                     >上传头像</el-button
                   >
                 </el-upload>
-                <span v-else style="color: #999; font-size: 12px"
-                  >请先保存用户，再上传头像</span
-                >
+                <template v-else>
+                  <el-upload
+                    :auto-upload="false"
+                    :show-file-list="false"
+                    :on-change="handlePendingAvatarSelect"
+                    accept="image/jpeg,image/png,image/gif,image/webp"
+                  >
+                    <el-button type="primary">{{
+                      pendingAvatarFile ? '重新选择照片' : '选择照片'
+                    }}</el-button>
+                  </el-upload>
+                  <el-button
+                    v-if="pendingAvatarFile"
+                    @click="clearPendingAvatar"
+                    >移除已选照片</el-button
+                  >
+                </template>
               </div>
-              <p v-if="userForm.id" class="management-help">
-                头像上传成功后立即生效。
+              <p class="management-help">
+                {{
+                  userForm.id
+                    ? '头像上传成功后立即生效。'
+                    : '支持 JPG、PNG、GIF、WebP（不超过 5MB），保存时一步创建并上传。'
+                }}
               </p>
             </el-form-item>
           </section>
@@ -1050,6 +1142,8 @@ import {
   buildDepartmentTree,
   departmentEnabled,
   localAccount,
+  pendingOidcAccount,
+  accountSourcePresentation,
   departmentLabel,
   descendantCount,
   syncPresentation
@@ -1059,6 +1153,8 @@ import { useAuthStore } from '@/stores/auth'
 import {
   getUsers,
   createUser,
+  preprovisionOidcUser,
+  uploadUserAvatar,
   updateUser,
   deleteUser,
   updateUserStatus,
@@ -1138,9 +1234,13 @@ const filteredUsers = computed(() =>
     const keyword = userFilters.keyword.trim().toLowerCase()
     return (
       (!keyword ||
-        [user.fullName, user.username, user.phone, user.email].some((value) =>
-          value?.toLowerCase().includes(keyword)
-        )) &&
+        [
+          user.fullName,
+          user.oucId,
+          user.username,
+          user.phone,
+          user.email
+        ].some((value) => value?.toLowerCase().includes(keyword))) &&
       (!userFilters.role || user.role === userFilters.role) &&
       (!userFilters.active || String(user.active) === userFilters.active) &&
       (!userFilters.dept ||
@@ -1159,9 +1259,10 @@ watch(
   }
 )
 
-const blankUser = () => ({
+const blankUser = (authProvider = 'LOCAL') => ({
   id: null,
   username: '',
+  oucId: '',
   fullName: '',
   password: '',
   confirmPassword: '',
@@ -1173,14 +1274,62 @@ const blankUser = () => ({
   role: 'RESERVATION_USER',
   active: true,
   avatarUrl: '',
-  authProvider: 'LOCAL'
+  authProvider
 })
 const userForm = ref(blankUser())
 const userDialogVisible = ref(false)
 const userDialogTitle = ref('新建本地用户')
 const changePassword = ref(false)
 const avatarUploading = ref(false)
+const pendingAvatarFile = ref(null)
+const pendingAvatarPreviewUrl = ref('')
+const displayedAvatarUrl = computed(
+  () => pendingAvatarPreviewUrl.value || userForm.value.avatarUrl || ''
+)
+const clearPendingAvatar = () => {
+  if (pendingAvatarPreviewUrl.value) {
+    URL.revokeObjectURL(pendingAvatarPreviewUrl.value)
+  }
+  pendingAvatarFile.value = null
+  pendingAvatarPreviewUrl.value = ''
+}
+const allowedAvatarTypes = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp'
+])
+const allowedAvatarExts = /\.(jpe?g|png|gif|webp)$/i
+const validateAvatarFile = (rawFile) => {
+  if (!rawFile) return false
+  const typeOk = rawFile.type
+    ? allowedAvatarTypes.has(rawFile.type.toLowerCase())
+    : allowedAvatarExts.test(rawFile.name || '')
+  if (!typeOk) {
+    ElMessage.error('只允许上传 JPG、PNG、GIF 或 WebP 图片')
+    return false
+  }
+  if (rawFile.size > 5 * 1024 * 1024) {
+    ElMessage.error('图片大小不能超过 5MB')
+    return false
+  }
+  return true
+}
+const handlePendingAvatarSelect = (uploadFile) => {
+  const rawFile = uploadFile?.raw
+  if (!validateAvatarFile(rawFile)) return
+  clearPendingAvatar()
+  pendingAvatarFile.value = rawFile
+  pendingAvatarPreviewUrl.value = URL.createObjectURL(rawFile)
+}
 const editingLocal = computed(() => localAccount(userForm.value))
+const editingPendingOidc = computed(() => pendingOidcAccount(userForm.value))
+const editingActiveOidc = computed(
+  () => !editingLocal.value && !editingPendingOidc.value
+)
+const creatingPreprovisionOidc = computed(
+  () => !userForm.value.id && editingPendingOidc.value
+)
 const enabledAdministrators = computed(() =>
   users.value.filter((user) => user.active && user.role === 'SYSTEM_ADMIN')
 )
@@ -1192,20 +1341,43 @@ const editingLastAdmin = computed(
   () => !!userForm.value.id && lastAdministrator(userForm.value)
 )
 const isCurrentUser = (user) => user.id === authStore.state.user?.id
-const userSteps = [
-  {
-    title: '账号与身份',
-    description: '本地账号设置登录信息；统一认证账号显示平台身份'
-  },
-  { title: '联系与归属', description: '设置联系方式、部门和系统角色' }
-]
+const userSteps = computed(() =>
+  creatingPreprovisionOidc.value
+    ? [
+        {
+          title: '学工号与照片',
+          description: '填写学工号与姓名，可选一步上传门禁人脸照片'
+        },
+        {
+          title: '角色与归属',
+          description: '预分配角色、部门与联系方式'
+        }
+      ]
+    : [
+        {
+          title: '账号与身份',
+          description:
+            '本地账号设置登录信息；待激活统一认证账号按学工号匹配，已激活账号由认证平台维护'
+        },
+        { title: '联系与归属', description: '设置联系方式、部门、角色和头像' }
+      ]
+)
 const validateUserStep = (step) => {
   const form = userForm.value
+  const pendingOidc = pendingOidcAccount(form)
   if (step === 0) {
+    if (pendingOidc) {
+      if (!form.oucId?.trim() || !form.fullName?.trim())
+        return '请填写学工号和姓名'
+      if (form.oucId.trim().length > 50 || form.fullName.trim().length > 100)
+        return '学工号最多50个字符，姓名最多100个字符'
+      return true
+    }
     if (!form.username?.trim() || !form.fullName?.trim())
       return '请填写用户名和姓名'
     if (form.username.trim().length > 50 || form.fullName.trim().length > 100)
       return '用户名最多50个字符，姓名最多100个字符'
+    if ((form.oucId?.trim().length || 0) > 50) return '学工号最多50个字符'
     const password = form.id
       ? changePassword.value
         ? form.newPassword
@@ -1335,6 +1507,9 @@ const openDependency = (path) => {
 
 watch([userDialogVisible, deptDialogVisible, deptUserDialogVisible], () => {
   managementError.value = ''
+})
+watch(userDialogVisible, (visible) => {
+  if (!visible) clearPendingAvatar()
 })
 
 const fetchDetail = async (data) => {
@@ -1466,18 +1641,29 @@ const filterNode = (value, data) =>
   data.deptName.toLowerCase().includes(value.toLowerCase()) ||
   data.deptCode.toLowerCase().includes(value.toLowerCase())
 
+const handlePreprovisionOidcUser = () => {
+  if (writesDisabled.value) return
+  clearPendingAvatar()
+  userForm.value = blankUser('OIDC_PENDING')
+  userDialogTitle.value = '预置统一认证用户'
+  changePassword.value = false
+  userDialogVisible.value = true
+}
 const handleCreateUser = () => {
   if (writesDisabled.value) return
-  userForm.value = blankUser()
+  clearPendingAvatar()
+  userForm.value = blankUser('LOCAL')
   userDialogTitle.value = '新建本地用户'
   changePassword.value = false
   userDialogVisible.value = true
 }
 const handleEditUser = (row) => {
   if (writesDisabled.value) return
+  clearPendingAvatar()
   userForm.value = {
-    ...blankUser(),
+    ...blankUser(row.authProvider || 'LOCAL'),
     ...row,
+    oucId: row.oucId || '',
     departmentIds: row.departments?.map((dept) => dept.id) || [],
     email: row.email || '',
     phone: row.phone || '',
@@ -1488,7 +1674,9 @@ const handleEditUser = (row) => {
   }
   userDialogTitle.value = localAccount(row)
     ? '编辑本地用户'
-    : '编辑统一认证用户'
+    : pendingOidcAccount(row)
+      ? '编辑预置统一认证用户'
+      : '编辑统一认证用户'
   changePassword.value = false
   userDialogVisible.value = true
 }
@@ -1502,6 +1690,7 @@ const handleSaveUser = guardAction(async () => {
     return
   }
   const form = userForm.value
+  const pendingOidc = pendingOidcAccount(form)
   const ownIdentityChanged =
     isCurrentUser(form) &&
     (form.role !== authStore.state.user?.role ||
@@ -1518,28 +1707,87 @@ const handleSaveUser = guardAction(async () => {
       return
     }
   }
-  const payload = {
-    username: form.username.trim(),
-    fullName: form.fullName.trim(),
-    email: form.email.trim(),
-    phone: form.phone.trim(),
-    role: form.role,
-    active: form.active,
-    departments: form.departmentIds.map((id) => ({ id }))
-  }
-  if (!form.id) payload.password = form.password
-  else if (editingLocal.value && changePassword.value)
-    payload.password = form.newPassword
+  const normalizedOucId = form.oucId?.trim() || null
+  const departmentsPayload = form.departmentIds.map((id) => ({ id }))
+  let savedResult = null
+  const uploadedPendingPhoto = !form.id && !!pendingAvatarFile.value
   try {
-    if (form.id) await updateUser(form.id, payload)
-    else await createUser(payload)
+    if (form.id) {
+      const payload = {
+        username: pendingOidc ? normalizedOucId : form.username.trim(),
+        oucId: normalizedOucId,
+        fullName: form.fullName.trim(),
+        email: form.email.trim(),
+        phone: form.phone.trim(),
+        role: form.role,
+        active: form.active,
+        departments: departmentsPayload
+      }
+      if (editingLocal.value && changePassword.value)
+        payload.password = form.newPassword
+      savedResult = await updateUser(form.id, payload)
+    } else if (pendingOidc) {
+      savedResult = await preprovisionOidcUser({
+        oucId: normalizedOucId,
+        fullName: form.fullName.trim(),
+        email: form.email.trim(),
+        phone: form.phone.trim(),
+        role: form.role,
+        active: form.active,
+        departments: departmentsPayload
+      })
+    } else {
+      savedResult = await createUser({
+        username: form.username.trim(),
+        oucId: normalizedOucId,
+        fullName: form.fullName.trim(),
+        password: form.password,
+        email: form.email.trim(),
+        phone: form.phone.trim(),
+        role: form.role,
+        active: form.active,
+        departments: departmentsPayload
+      })
+    }
   } catch (error) {
     managementError.value = errorText(error)
     notifyError(error)
     return
   }
+  if (!form.id && pendingAvatarFile.value && savedResult?.data?.id) {
+    try {
+      const avatarResult = await uploadUserAvatar(
+        savedResult.data.id,
+        pendingAvatarFile.value
+      )
+      if (avatarResult?.data?.avatarUrl) {
+        userForm.value.avatarUrl = avatarResult.data.avatarUrl
+      }
+      clearPendingAvatar()
+    } catch (avatarError) {
+      const created = savedResult.data
+      clearPendingAvatar()
+      userForm.value = {
+        ...blankUser(created.authProvider || form.authProvider),
+        ...created,
+        oucId: created.oucId || normalizedOucId || '',
+        departmentIds:
+          created.departments?.map((dept) => dept.id) || form.departmentIds,
+        email: created.email || '',
+        phone: created.phone || ''
+      }
+      userDialogTitle.value = pendingOidcAccount(userForm.value)
+        ? '编辑预置统一认证用户'
+        : '编辑本地用户'
+      managementError.value = `用户已创建，但照片上传失败：${errorText(avatarError, '请点击下方“上传头像”重试')}`
+      ElMessage.warning('用户已创建，但照片上传失败，请重新上传')
+      await afterMutation().catch(() => {})
+      return
+    }
+  }
+  clearPendingAvatar()
   userDialogVisible.value = false
-  ElMessage.success('用户已保存')
+  ElMessage.success(uploadedPendingPhoto ? '用户及照片已保存' : '用户已保存')
   if (isCurrentUser(form)) {
     await authStore.loadCurrentUser()
     if (!authStore.isAuthenticated.value) return
@@ -1595,7 +1843,8 @@ const handleDeleteUser = guardAction(async (row) => {
   ElMessage.success('用户已删除')
   await afterMutation()
 })
-const beforeAvatarUpload = () => {
+const beforeAvatarUpload = (rawFile) => {
+  if (!validateAvatarFile(rawFile)) return false
   avatarUploading.value = true
   return true
 }
@@ -1807,6 +2056,7 @@ onMounted(async () => {
 })
 onUnmounted(() => {
   disposed = true
+  clearPendingAvatar()
   directoryRequests.invalidate()
   detailRequests.invalidate()
   syncRequests.invalidate()
@@ -1897,6 +2147,21 @@ onUnmounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.header-user-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.avatar-upload-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
 }
 
 .header-card {

@@ -43,6 +43,14 @@ export function departmentEnabled(department, departments) {
 
 export const localAccount = (user) =>
   !user?.authProvider || user.authProvider.toUpperCase() === 'LOCAL'
+export const pendingOidcAccount = (user) =>
+  user?.authProvider?.toUpperCase() === 'OIDC_PENDING'
+export function accountSourcePresentation(user) {
+  if (localAccount(user)) return { text: '本地账号', type: 'info' }
+  if (pendingOidcAccount(user))
+    return { text: '统一认证（待激活）', type: 'warning' }
+  return { text: '统一认证', type: 'primary' }
+}
 export const departmentLabel = (department) =>
   `${department.fullPath || department.deptName}${department.active ? '' : '（已停用）'}`
 export function descendantCount(tree, id) {

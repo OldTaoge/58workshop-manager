@@ -2,6 +2,7 @@ package club.itstudio.manager.controller;
 
 import club.itstudio.manager.dto.*;
 import club.itstudio.manager.entity.*;
+import club.itstudio.manager.security.AccountIdentity;
 import com.fasterxml.jackson.databind.*;
 import jakarta.validation.Validation;
 import org.junit.jupiter.api.Test;
@@ -32,5 +33,22 @@ class DirectoryContractsTest {
         var json=mapper.valueToTree(UserSelectionDto.from(user));
         assertThat(json.properties()).extracting(java.util.Map.Entry::getKey).containsExactlyInAnyOrder("id","username","fullName");
         assertThat(json.toString()).doesNotContain("private","secret-subject");
+    }
+    @Test void preprovisionOidcRequestNormalizesAndValidatesFields() throws Exception {
+        var request = mapper.readValue("{\"id\":99,\"authProvider\":\"LOCAL\",\"externalId\":\"x\",\"oucId\":\" 20260001 \",\"fullName\":\" 张同学 \",\"email\":\" a@example.com \",\"role\":\"RESERVATION_MANAGER\",\"active\":true,\"departments\":[{\"id\":3}]}", PreprovisionOidcUserRequest.class);
+        assertThat(request.oucId()).isEqualTo("20260001");
+        assertThat(request.fullName()).isEqualTo("张同学");
+        User mapped = request.toUser();
+        assertThat(mapped.getId()).isNull();
+        assertThat(mapped.getExternalId()).isNull();
+        assertThat(mapped.getAuthProvider()).isEqualTo(AccountIdentity.OIDC_PENDING);
+        assertThat(mapped.getOucId()).isEqualTo("20260001");
+        assertThat(mapped.getUsername()).isEqualTo("20260001");
+        try (var factory = Validation.buildDefaultValidatorFactory()) {
+            assertThat(factory.getValidator().validate(request)).isEmpty();
+            var invalid = new PreprovisionOidcUserRequest(" ", "Name", "invalid", "x".repeat(21), null, null, null);
+            assertThat(factory.getValidator().validate(invalid)).extracting(v -> v.getPropertyPath().toString())
+                    .contains("oucId", "email", "phone", "role", "active", "departments");
+        }
     }
 }

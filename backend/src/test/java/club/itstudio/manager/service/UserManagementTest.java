@@ -2,6 +2,7 @@ package club.itstudio.manager.service;
 
 import club.itstudio.manager.entity.*;
 import club.itstudio.manager.repository.*;
+import club.itstudio.manager.security.AccountIdentity;
 import club.itstudio.manager.security.DomainUserDetails;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -84,5 +85,57 @@ class UserManagementTest {
         assertThatThrownBy(()->service.deleteUser(10L)).hasMessageContaining("共同预约记录");
         verify(userRepository,never()).delete(any());
         verify(roomReservationRepository,never()).findByCoReserversContaining(any());
+    }
+
+    @Test void preprovisionOidcUserSetsPendingStateAndRejectsDuplicateOucId() {
+        User request = new User();
+        request.setOucId("20260001");
+        request.setFullName("张同学");
+        request.setRole(UserRole.RESERVATION_MANAGER);
+        request.setActive(true);
+        when(userRepository.existsByOucId("20260001")).thenReturn(false);
+        when(userRepository.existsByUsername("20260001")).thenReturn(false);
+        when(passwordEncoder.encode(anyString())).thenReturn("random-hash");
+        when(userRepository.save(any())).thenAnswer(call -> {
+            User saved = call.getArgument(0);
+            saved.setId(15L);
+            return saved;
+        });
+
+        User saved = service.createPreprovisionedOidcUser(request);
+        assertThat(saved.getAuthProvider()).isEqualTo(AccountIdentity.OIDC_PENDING);
+        assertThat(saved.getExternalId()).isNull();
+        assertThat(saved.getOucId()).isEqualTo("20260001");
+        assertThat(saved.getUsername()).isEqualTo("20260001");
+        assertThat(saved.getRole()).isEqualTo(UserRole.RESERVATION_MANAGER);
+        verify(directorySync).usersChanged(Set.of(15L), Set.of());
+
+        when(userRepository.existsByOucId("20260001")).thenReturn(true);
+        assertThatThrownBy(() -> service.createPreprovisionedOidcUser(request)).hasMessageContaining("学工号已存在");
+    }
+
+    @Test void pendingOidcUserCanBeEditedBeforeActivationButCannotSetPassword() {
+        User pending = user(20, UserRole.RESERVATION_USER);
+        pending.setAuthProvider(AccountIdentity.OIDC_PENDING);
+        pending.setOucId("20260001");
+        pending.setUsername("20260001");
+        when(userRepository.findById(20L)).thenReturn(Optional.of(pending));
+        when(userRepository.existsByOucId("20260009")).thenReturn(false);
+        when(userRepository.existsByUsername("20260009")).thenReturn(false);
+        when(userRepository.save(any())).thenAnswer(call -> call.getArgument(0));
+
+        User update = user(20, UserRole.RESERVATION_MANAGER);
+        update.setOucId("20260009");
+        update.setUsername("20260009");
+        update.setFullName("新姓名");
+        User saved = service.updateUser(20L, update);
+        assertThat(saved.getOucId()).isEqualTo("20260009");
+        assertThat(saved.getUsername()).isEqualTo("20260009");
+        assertThat(saved.getFullName()).isEqualTo("新姓名");
+        assertThat(saved.getRole()).isEqualTo(UserRole.RESERVATION_MANAGER);
+
+        User withPassword = user(20, UserRole.RESERVATION_MANAGER);
+        withPassword.setPassword("secret");
+        assertThatThrownBy(() -> service.updateUser(20L, withPassword)).hasMessageContaining("认证平台修改密码");
     }
 }

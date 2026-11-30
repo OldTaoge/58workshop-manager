@@ -13,6 +13,7 @@ import java.util.List;
 public class UserProfileDto {
     private Long id;
     private String username;
+    private String oucId;
     private String fullName;
     private String email;
     private UserRole role;
@@ -27,11 +28,11 @@ public class UserProfileDto {
 
     public UserProfileDto(Long id, String username, String fullName, String email,
                           UserRole role, Boolean active, String avatarUrl, String avatarSource) {
-        this(id, username, fullName, email, role, active, avatarUrl, avatarSource, null, List.of(), null);
+        this(id, username, null, fullName, email, role, active, avatarUrl, avatarSource, null, List.of(), null);
     }
 
     public static UserProfileDto from(User user) {
-        return new UserProfileDto(user.getId(), user.getUsername(), user.getFullName(), user.getEmail(),
+        return new UserProfileDto(user.getId(), user.getUsername(), user.getOucId(), user.getFullName(), user.getEmail(),
                 user.getRole(), user.getActive(), user.getAvatarUrl(), user.getAvatarSource(), user.getPhone(),
                 user.getDepartments().stream().map(d -> new DepartmentSummary(d.getId(), d.getDeptName())).toList(), user.getAuthProvider());
     }

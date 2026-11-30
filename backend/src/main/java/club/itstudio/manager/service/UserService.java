@@ -32,8 +32,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
@@ -118,9 +120,13 @@ public class UserService {
     public User createUser(User user) {
         directoryLock.lock();
         normalizeIdentity(user);
+        String oucId = normalizeOucId(user.getOucId());
         if (user.getRole() == null) throw new IllegalArgumentException("请选择角色");
         if (userRepository.existsByUsername(user.getUsername())) {
             throw new RuntimeException("用户名已存在：" + user.getUsername());
+        }
+        if (oucId != null && userRepository.existsByOucId(oucId)) {
+            throw new IllegalArgumentException("学工号已存在：" + oucId);
         }
         if (user.getActive() == null) {
             user.setActive(true);
@@ -130,25 +136,40 @@ public class UserService {
         }
         if (user.getPassword().length() > 200) throw new IllegalArgumentException("密码最多200个字符");
         user.setId(null);
+        user.setOucId(oucId);
         user.setAuthProvider("LOCAL");
         user.setExternalId(null);
         user.setPassword(passwordEncoder.encode(user.getPassword()));
+        user.setDepartments(resolveDepartments(user.getDepartments(), Set.of()));
 
-        // 处理部门关联（多对多）
-        if (user.getDepartments() != null && !user.getDepartments().isEmpty()) {
-            Set<Department> departments = new HashSet<>();
-            for (Department dept : user.getDepartments()) {
-                if (dept != null && dept.getId() != null) {
-                    Department department = departmentRepository.findById(dept.getId())
-                            .orElseThrow(() -> new RuntimeException("部门不存在，ID：" + dept.getId()));
-                    if (!DirectoryRules.enabled(department)) throw new IllegalArgumentException("不能加入已停用部门：" + department.getDeptName());
-                    departments.add(department);
-                }
-            }
-            user.setDepartments(departments);
-        } else {
-            user.setDepartments(new HashSet<>());
+        User saved = userRepository.save(user);
+        directorySync.usersChanged(Set.of(saved.getId()), departmentIds(saved));
+        return saved;
+    }
+
+    public User createPreprovisionedOidcUser(User user) {
+        directoryLock.lock();
+        String oucId = DirectoryRules.required(user.getOucId(), 50, "学工号");
+        user.setOucId(oucId);
+        if (user.getUsername() == null || user.getUsername().isBlank()) {
+            user.setUsername(oucId);
         }
+        normalizeIdentity(user);
+        if (user.getRole() == null) throw new IllegalArgumentException("请选择角色");
+        if (userRepository.existsByOucId(oucId)) {
+            throw new IllegalArgumentException("学工号已存在：" + oucId);
+        }
+        if (userRepository.existsByUsername(user.getUsername())) {
+            throw new IllegalArgumentException("用户名已存在：" + user.getUsername());
+        }
+        if (user.getActive() == null) {
+            user.setActive(true);
+        }
+        user.setId(null);
+        user.setAuthProvider(AccountIdentity.OIDC_PENDING);
+        user.setExternalId(null);
+        user.setPassword(passwordEncoder.encode(UUID.randomUUID().toString()));
+        user.setDepartments(resolveDepartments(user.getDepartments(), Set.of()));
 
         User saved = userRepository.save(user);
         directorySync.usersChanged(Set.of(saved.getId()), departmentIds(saved));
@@ -160,56 +181,62 @@ public class UserService {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("用户不存在，ID：" + id));
         normalizeIdentity(userDetails);
+        String normalizedOucId = normalizeOucId(userDetails.getOucId());
         if (userDetails.getRole() == null) throw new IllegalArgumentException("请选择角色");
         Boolean active = userDetails.getActive() == null ? user.getActive() : userDetails.getActive();
         protectAdministrator(user, userDetails.getRole(), active, administrators);
         Set<Long> oldDepartmentIds = departmentIds(user);
 
-        if (!AccountIdentity.isLocal(user)) {
-            if (!java.util.Objects.equals(user.getUsername(), userDetails.getUsername())
-                    || !java.util.Objects.equals(user.getFullName(), userDetails.getFullName())
-                    || !DirectoryRules.optional(user.getEmail(), 100, "邮箱").equals(userDetails.getEmail())) {
+        if (AccountIdentity.isPendingOidc(user)) {
+            if (userDetails.getPassword() != null && !userDetails.getPassword().isEmpty()) {
+                throw new IllegalArgumentException("统一认证账号请到认证平台修改密码");
+            }
+            String nextOucId = DirectoryRules.required(
+                    normalizedOucId != null ? normalizedOucId : userDetails.getUsername(), 50, "学工号");
+            if (!Objects.equals(user.getOucId(), nextOucId)
+                    && userRepository.existsByOucId(nextOucId)) {
+                throw new IllegalArgumentException("学工号已存在：" + nextOucId);
+            }
+            if (!Objects.equals(user.getUsername(), nextOucId)
+                    && userRepository.existsByUsername(nextOucId)) {
+                throw new RuntimeException("用户名已存在：" + nextOucId);
+            }
+            user.setOucId(nextOucId);
+            user.setUsername(nextOucId);
+        } else if (!AccountIdentity.isLocal(user)) {
+            if (!Objects.equals(user.getUsername(), userDetails.getUsername())
+                    || !Objects.equals(user.getFullName(), userDetails.getFullName())
+                    || !DirectoryRules.optional(user.getEmail(), 100, "邮箱").equals(userDetails.getEmail())
+                    || (normalizedOucId != null && !Objects.equals(user.getOucId(), normalizedOucId))) {
                 throw new IllegalArgumentException("统一认证账号的用户名、姓名和邮箱由认证平台维护");
             }
             if (userDetails.getPassword() != null && !userDetails.getPassword().isEmpty()) {
                 throw new IllegalArgumentException("统一认证账号请到认证平台修改密码");
             }
-        }
-
-        if (!user.getUsername().equals(userDetails.getUsername())
-                && userRepository.existsByUsername(userDetails.getUsername())) {
-            throw new RuntimeException("用户名已存在：" + userDetails.getUsername());
-        }
-
-        user.setUsername(userDetails.getUsername());
-        if (userDetails.getPassword() != null && !userDetails.getPassword().isEmpty()) {
-            if (userDetails.getPassword().isBlank() || userDetails.getPassword().length() > 200) {
-                throw new IllegalArgumentException("密码不能为空白，且最多200个字符");
+        } else {
+            if (normalizedOucId != null
+                    && !Objects.equals(user.getOucId(), normalizedOucId)
+                    && userRepository.existsByOucId(normalizedOucId)) {
+                throw new IllegalArgumentException("学工号已存在：" + normalizedOucId);
             }
-            user.setPassword(passwordEncoder.encode(userDetails.getPassword()));
+            if (!user.getUsername().equals(userDetails.getUsername())
+                    && userRepository.existsByUsername(userDetails.getUsername())) {
+                throw new RuntimeException("用户名已存在：" + userDetails.getUsername());
+            }
+            user.setUsername(userDetails.getUsername());
+            user.setOucId(normalizedOucId);
+            if (userDetails.getPassword() != null && !userDetails.getPassword().isEmpty()) {
+                if (userDetails.getPassword().isBlank() || userDetails.getPassword().length() > 200) {
+                    throw new IllegalArgumentException("密码不能为空白，且最多200个字符");
+                }
+                user.setPassword(passwordEncoder.encode(userDetails.getPassword()));
+            }
         }
+
         user.setFullName(userDetails.getFullName());
         user.setEmail(userDetails.getEmail());
         user.setPhone(userDetails.getPhone());
-
-        // 处理部门关联（多对多）
-        if (userDetails.getDepartments() != null && !userDetails.getDepartments().isEmpty()) {
-            Set<Department> departments = new HashSet<>();
-            for (Department dept : userDetails.getDepartments()) {
-                if (dept != null && dept.getId() != null) {
-                    Department department = departmentRepository.findById(dept.getId())
-                            .orElseThrow(() -> new RuntimeException("部门不存在，ID：" + dept.getId()));
-                    if (!oldDepartmentIds.contains(department.getId()) && !DirectoryRules.enabled(department)) {
-                        throw new IllegalArgumentException("不能加入已停用部门：" + department.getDeptName());
-                    }
-                    departments.add(department);
-                }
-            }
-            user.setDepartments(departments);
-        } else {
-            user.setDepartments(new HashSet<>());
-        }
-
+        user.setDepartments(resolveDepartments(userDetails.getDepartments(), oldDepartmentIds));
         user.setRole(userDetails.getRole());
         user.setActive(active);
 
@@ -301,6 +328,30 @@ public class UserService {
         user.setFullName(DirectoryRules.required(user.getFullName(), 100, "姓名"));
         user.setEmail(DirectoryRules.optional(user.getEmail(), 100, "邮箱"));
         user.setPhone(DirectoryRules.optional(user.getPhone(), 20, "电话"));
+    }
+
+    private String normalizeOucId(String value) {
+        String normalized = DirectoryRules.optional(value, 50, "学工号");
+        return normalized.isBlank() ? null : normalized;
+    }
+
+    private Set<Department> resolveDepartments(Set<Department> requested, Set<Long> allowedDisabledIds) {
+        if (requested == null || requested.isEmpty()) {
+            return new HashSet<>();
+        }
+        Set<Department> departments = new HashSet<>();
+        for (Department dept : requested) {
+            if (dept != null && dept.getId() != null) {
+                Department department = departmentRepository.findById(dept.getId())
+                        .orElseThrow(() -> new RuntimeException("部门不存在，ID：" + dept.getId()));
+                if ((allowedDisabledIds == null || !allowedDisabledIds.contains(department.getId()))
+                        && !DirectoryRules.enabled(department)) {
+                    throw new IllegalArgumentException("不能加入已停用部门：" + department.getDeptName());
+                }
+                departments.add(department);
+            }
+        }
+        return departments;
     }
 
     private Set<Long> departmentIds(User user) {

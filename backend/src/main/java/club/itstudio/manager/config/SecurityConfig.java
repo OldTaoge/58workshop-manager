@@ -86,8 +86,18 @@ public class SecurityConfig {
                         .userInfoEndpoint(userInfo -> userInfo.oidcUserService(oidcUserService))
                         .successHandler(oidcSuccessHandler)
                         .failureHandler((request, response, exception) -> {
-                            String error = exception instanceof org.springframework.security.oauth2.core.OAuth2AuthenticationException oidc
-                                    && "account_disabled".equals(oidc.getError().getErrorCode()) ? "disabled" : "oidc";
+                            String error = "oidc";
+                            if (exception instanceof org.springframework.security.oauth2.core.OAuth2AuthenticationException oidc) {
+                                String code = oidc.getError().getErrorCode();
+                                if ("account_disabled".equals(code)) {
+                                    error = "disabled";
+                                } else if ("ouc_id_conflict".equals(code)
+                                        || "username_conflict".equals(code)
+                                        || "account_link_required".equals(code)
+                                        || "invalid_ouc_id".equals(code)) {
+                                    error = "conflict";
+                                }
+                            }
                             response.sendRedirect(frontendBaseUrl + "/login?error=" + error);
                         })
                 )

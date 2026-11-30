@@ -11,6 +11,7 @@ import club.itstudio.manager.entity.Department;
 public record ManageUserRequest(
         @NotBlank(message = "请输入用户名") @Size(max = 50, message = "用户名最多50个字符") String username,
         @NotBlank(message = "请输入姓名") @Size(max = 100, message = "姓名最多100个字符") String fullName,
+        @Size(max = 50, message = "学工号最多50个字符") String oucId,
         @Size(max = 200, message = "密码最多200个字符") String password,
         @Email(message = "请输入有效邮箱") @Size(max = 100, message = "邮箱最多100个字符") String email,
         @Size(max = 20, message = "电话最多20个字符") String phone,
@@ -20,8 +21,13 @@ public record ManageUserRequest(
     public ManageUserRequest {
         username = username == null ? null : username.trim();
         fullName = fullName == null ? null : fullName.trim();
+        oucId = (oucId == null || oucId.isBlank()) ? null : oucId.trim();
         email = email == null ? "" : email.trim();
         phone = phone == null ? "" : phone.trim();
+    }
+    public ManageUserRequest(String username, String fullName, String password, String email,
+            String phone, UserRole role, Boolean active, List<DepartmentId> departments) {
+        this(username, fullName, null, password, email, phone, role, active, departments);
     }
     public record DepartmentId(@NotNull @Positive Long id) {}
 
@@ -29,6 +35,7 @@ public record ManageUserRequest(
         User user = new User();
         user.setUsername(username == null ? null : username.trim());
         user.setFullName(fullName == null ? null : fullName.trim());
+        user.setOucId((oucId == null || oucId.isBlank()) ? null : oucId.trim());
         user.setPassword(password);
         user.setEmail(email == null ? "" : email.trim());
         user.setPhone(phone == null ? "" : phone.trim());

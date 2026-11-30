@@ -30,6 +30,10 @@
           <el-input :model-value="currentUser?.username || ''" disabled />
         </el-form-item>
 
+        <el-form-item v-if="currentUser?.oucId" label="学工号">
+          <el-input :model-value="currentUser.oucId" disabled />
+        </el-form-item>
+
         <el-form-item label="姓名" prop="fullName">
           <el-input v-model="profileForm.fullName" :disabled="identityManaged" maxlength="100" />
         </el-form-item>

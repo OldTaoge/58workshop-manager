@@ -9,6 +9,7 @@
       <div v-if="loginType === 'external'" class="sso-login">
         <el-alert v-if="route.query.error === 'oidc'" title="统一认证未完成，请检查网络后重试" type="error" :closable="false" show-icon />
         <el-alert v-if="route.query.error === 'disabled'" title="账号已停用，请联系管理员" type="error" :closable="false" show-icon />
+        <el-alert v-if="route.query.error === 'conflict'" title="账号或学工号关联冲突，请联系管理员处理" type="error" :closable="false" show-icon />
         <p>使用 ITStudio 统一身份认证登录</p>
         <el-button type="primary" :loading="loading" style="width: 100%" @click="startOidcLogin">
           {{ route.query.error === 'oidc' ? '重试统一认证' : '跳转统一认证' }}

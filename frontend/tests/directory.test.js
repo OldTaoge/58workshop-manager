@@ -6,6 +6,8 @@ import {
   createLatestRequest,
   descendantCount,
   localAccount,
+  pendingOidcAccount,
+  accountSourcePresentation,
   departmentLabel,
   syncPresentation
 } from '../src/utils/directory.js'
@@ -81,7 +83,25 @@ test('late requests cannot replace a newer selection, including after unmount', 
 test('directory distinguishes account source and full department path', () => {
   assert.equal(localAccount({ authProvider: null }), true)
   assert.equal(localAccount({ authProvider: 'LOCAL' }), true)
+  assert.equal(localAccount({ authProvider: 'OIDC_PENDING' }), false)
   assert.equal(localAccount({ authProvider: 'oidc' }), false)
+  assert.equal(pendingOidcAccount({ authProvider: 'OIDC_PENDING' }), true)
+  assert.equal(pendingOidcAccount({ authProvider: 'oidc' }), false)
+  assert.deepEqual(accountSourcePresentation({ authProvider: 'LOCAL' }), {
+    text: '本地账号',
+    type: 'info'
+  })
+  assert.deepEqual(
+    accountSourcePresentation({ authProvider: 'OIDC_PENDING' }),
+    {
+      text: '统一认证（待激活）',
+      type: 'warning'
+    }
+  )
+  assert.deepEqual(accountSourcePresentation({ authProvider: 'oidc' }), {
+    text: '统一认证',
+    type: 'primary'
+  })
   assert.equal(
     departmentLabel({
       deptName: 'Leaf',

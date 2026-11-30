@@ -71,4 +71,21 @@ class DirectoryConcurrencyTest {
             var finalUser=users.findById(id).orElseThrow();assertThat(finalUser.getActive()).isFalse();assertThat(finalUser.getPhone()).isEqualTo("test-only");
         } finally {disabled.countDown();pool.shutdownNow();users.deleteAll();}
     }
+
+    @Test void simultaneousSameOucIdPreprovisionCreatesOnlyOneUser() throws Exception {
+        org.mockito.Mockito.when(passwords.encode(org.mockito.ArgumentMatchers.anyString())).thenReturn("encoded-placeholder");
+        users.save(admin("ouc-lock-admin"));
+        var pool=Executors.newFixedThreadPool(2);var start=new CountDownLatch(1);
+        try {
+            var futures=List.of("pre-a","pre-b").stream().map(uname->pool.submit(()->{
+                start.await();
+                User u=new User();u.setUsername(uname);u.setOucId("20269999");u.setFullName("Concurrent Student");u.setRole(UserRole.RESERVATION_USER);
+                try { userService.createPreprovisionedOidcUser(u); return true; }
+                catch (IllegalArgumentException expected) { assertThat(expected).hasMessageContaining("学工号已存在"); return false; }
+            })).toList();
+            start.countDown();int success=0;for(var future:futures)if(future.get(10,TimeUnit.SECONDS))success++;
+            assertThat(success).isEqualTo(1);
+            assertThat(users.findAll().stream().filter(u->"20269999".equals(u.getOucId())).count()).isEqualTo(1);
+        } finally {pool.shutdownNow();users.deleteAll();}
+    }
 }
