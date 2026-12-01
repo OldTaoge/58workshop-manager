@@ -1,6 +1,7 @@
 package club.itstudio.manager.controller;
 
 import club.itstudio.manager.dto.ApiResponse;
+import club.itstudio.manager.dto.BatchPreprovisionResultDto;
 import club.itstudio.manager.dto.UserProfileDto;
 import club.itstudio.manager.dto.UpdateOwnProfileRequest;
 import club.itstudio.manager.dto.ManageUserRequest;
@@ -10,13 +11,18 @@ import club.itstudio.manager.dto.ManagedUserDto;
 import jakarta.validation.Valid;
 import club.itstudio.manager.entity.User;
 import club.itstudio.manager.entity.UserRole;
+import club.itstudio.manager.service.AvatarStorageHelper;
 import club.itstudio.manager.service.CurrentUserService;
+import club.itstudio.manager.service.UserBatchImportService;
 import club.itstudio.manager.service.UserService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -24,12 +30,9 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.List;
-import java.util.UUID;
 
 @RestController
 @RequestMapping("/users")
@@ -42,6 +45,9 @@ public class UserController {
 
     @Autowired
     private CurrentUserService currentUserService;
+
+    @Autowired
+    private UserBatchImportService userBatchImportService;
 
     @Value("${app.upload.path}")
     private String uploadBasePath;
@@ -109,6 +115,33 @@ public class UserController {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(ApiResponse.error(e.getMessage()));
         }
+    }
+
+    @GetMapping(value = "/preprovision-oidc/template", produces = "text/csv;charset=UTF-8")
+    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    public ResponseEntity<byte[]> downloadPreprovisionTemplate() {
+        byte[] content = userBatchImportService.buildCsvTemplate();
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(new MediaType("text", "csv", StandardCharsets.UTF_8));
+        headers.setContentDisposition(ContentDisposition.attachment()
+                .filename("preprovision-users-template.csv", StandardCharsets.UTF_8)
+                .build());
+        return ResponseEntity.ok().headers(headers).body(content);
+    }
+
+    @PostMapping(value = "/preprovision-oidc/batch", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    public ResponseEntity<ApiResponse<BatchPreprovisionResultDto>> batchPreprovisionOidcUsers(
+            @RequestParam("csv") MultipartFile csv,
+            @RequestParam(value = "photos", required = false) List<MultipartFile> photos,
+            @RequestParam(value = "photosZip", required = false) MultipartFile photosZip,
+            @RequestParam(value = "defaultRole", required = false) UserRole defaultRole,
+            @RequestParam(value = "defaultDepartmentIds", required = false) List<Long> defaultDepartmentIds) {
+        BatchPreprovisionResultDto result = userBatchImportService.importPreprovisionedUsers(
+                csv, photos, photosZip, defaultRole, defaultDepartmentIds);
+        String summaryMsg = String.format("批量导入完成：新增 %d 人，跳过 %d 条，失败 %d 条",
+                result.createdCount(), result.skippedCount(), result.failedCount());
+        return ResponseEntity.ok(ApiResponse.success(summaryMsg, result));
     }
 
     @PutMapping("/{id}")
@@ -201,103 +234,34 @@ public class UserController {
                     .body(ApiResponse.error("无权限上传其他用户的头像"));
         }
 
+        AvatarStorageHelper.StoredAvatar stored = null;
         try {
-            // Resolve against the process working directory before passing the
-            // file to Tomcat. MultipartFile.transferTo(File) treats relative
-            // paths as relative to Tomcat's temp work directory.
-            Path uploadRoot = Paths.get(uploadBasePath).toAbsolutePath().normalize();
-            Path uploadDir = uploadRoot.resolve("avatars").normalize();
-            if (!uploadDir.startsWith(uploadRoot)) {
-                throw new RuntimeException("非法的上传目录");
+            if (file.getSize() > AvatarStorageHelper.MAX_AVATAR_BYTES) {
+                throw new IllegalArgumentException("图片大小不能超过 5MB");
             }
-            Files.createDirectories(uploadDir);
-
-            String ext = detectImageExtension(file);
-
-            String filename = UUID.randomUUID() + ext;
-            Path filePath = uploadDir.resolve(filename);
-            file.transferTo(filePath);
-
-            String avatarUrl = "/api/uploads/avatars/" + filename;
+            Path uploadRoot = AvatarStorageHelper.resolveUploadRoot(uploadBasePath);
+            stored = AvatarStorageHelper.storeAvatarBytes(uploadBasePath, file.getBytes());
 
             String previousAvatarUrl = userService.getUserById(id)
                     .map(User::getAvatarUrl)
                     .orElse(null);
-            User user = userService.updateAvatar(id, avatarUrl, "LOCAL");
-            deletePreviousLocalAvatar(previousAvatarUrl, uploadRoot);
+            User user = userService.updateAvatar(id, stored.avatarUrl(), "LOCAL");
+            AvatarStorageHelper.deletePreviousLocalAvatar(previousAvatarUrl, uploadRoot);
             return ResponseEntity.ok(ApiResponse.success("头像上传成功", user));
         } catch (IOException e) {
+            if (stored != null) {
+                AvatarStorageHelper.deleteQuietly(stored.filePath());
+            }
             logger.error("文件上传失败: {}", e.getMessage(), e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(ApiResponse.error("文件上传失败: " + e.getMessage()));
         } catch (RuntimeException e) {
+            if (stored != null) {
+                AvatarStorageHelper.deleteQuietly(stored.filePath());
+            }
             logger.error("更新头像失败: {}", e.getMessage(), e);
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(ApiResponse.error(e.getMessage()));
-        }
-    }
-
-    private String detectImageExtension(MultipartFile file) throws IOException {
-        byte[] header = new byte[12];
-        int read;
-        try (InputStream input = file.getInputStream()) {
-            read = input.read(header);
-        }
-        if (read >= 8
-                && (header[0] & 0xFF) == 0x89
-                && header[1] == 0x50
-                && header[2] == 0x4E
-                && header[3] == 0x47
-                && header[4] == 0x0D
-                && header[5] == 0x0A
-                && header[6] == 0x1A
-                && header[7] == 0x0A) {
-            return ".png";
-        }
-        if (read >= 3
-                && (header[0] & 0xFF) == 0xFF
-                && (header[1] & 0xFF) == 0xD8
-                && (header[2] & 0xFF) == 0xFF) {
-            return ".jpg";
-        }
-        if (read >= 6
-                && header[0] == 'G'
-                && header[1] == 'I'
-                && header[2] == 'F'
-                && header[3] == '8'
-                && (header[4] == '7' || header[4] == '9')
-                && header[5] == 'a') {
-            return ".gif";
-        }
-        if (read >= 12
-                && header[0] == 'R'
-                && header[1] == 'I'
-                && header[2] == 'F'
-                && header[3] == 'F'
-                && header[8] == 'W'
-                && header[9] == 'E'
-                && header[10] == 'B'
-                && header[11] == 'P') {
-            return ".webp";
-        }
-        throw new RuntimeException("只允许上传 JPG、PNG、GIF 或 WebP 图片");
-    }
-
-    private void deletePreviousLocalAvatar(String previousAvatarUrl, Path uploadRoot) {
-        if (previousAvatarUrl == null || !previousAvatarUrl.startsWith("/api/uploads/avatars/")) {
-            return;
-        }
-        String previousFilename = previousAvatarUrl.substring("/api/uploads/avatars/".length());
-        Path previousFile = uploadRoot.resolve("avatars").resolve(previousFilename).normalize();
-        Path avatarRoot = uploadRoot.resolve("avatars").normalize();
-        if (!previousFile.startsWith(avatarRoot)) {
-            logger.warn("拒绝删除越界的旧头像路径: {}", previousAvatarUrl);
-            return;
-        }
-        try {
-            Files.deleteIfExists(previousFile);
-        } catch (IOException e) {
-            logger.warn("旧头像文件删除失败，不影响本次上传: {}", previousFile, e);
         }
     }
 }

@@ -35,6 +35,39 @@ export function preprovisionOidcUser(data) {
   })
 }
 
+export function batchPreprovisionOidcUsers({
+  csv,
+  photos = [],
+  photosZip = null,
+  defaultRole,
+  defaultDepartmentIds = []
+}) {
+  const formData = new FormData()
+  formData.append('csv', csv)
+  for (const photo of photos) {
+    if (photo) formData.append('photos', photo)
+  }
+  if (photosZip) {
+    formData.append('photosZip', photosZip)
+  }
+  if (defaultRole) {
+    formData.append('defaultRole', defaultRole)
+  }
+  for (const deptId of defaultDepartmentIds) {
+    if (deptId !== null && deptId !== undefined && deptId !== '') {
+      formData.append('defaultDepartmentIds', String(deptId))
+    }
+  }
+  return request({
+    url: '/users/preprovision-oidc/batch',
+    method: 'post',
+    data: formData,
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 120000,
+    silent: true
+  })
+}
+
 export function uploadUserAvatar(id, file) {
   const formData = new FormData()
   formData.append('file', file)

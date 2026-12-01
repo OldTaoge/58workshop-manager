@@ -4,6 +4,7 @@ import club.itstudio.manager.dto.UpdateOwnProfileRequest;
 import club.itstudio.manager.entity.User;
 import club.itstudio.manager.entity.UserRole;
 import club.itstudio.manager.service.CurrentUserService;
+import club.itstudio.manager.service.UserBatchImportService;
 import club.itstudio.manager.service.UserService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -36,7 +38,8 @@ class OwnProfileAuthorizationTest {
     @Autowired UserController controller;
     @MockBean UserService users;
     @MockBean CurrentUserService current;
-    @BeforeEach void resetMocks() { reset(users, current); }
+    @MockBean UserBatchImportService batchImport;
+    @BeforeEach void resetMocks() { reset(users, current, batchImport); }
     @AfterEach void clearContext() { SecurityContextHolder.clearContext(); }
 
     @ParameterizedTest
@@ -60,5 +63,25 @@ class OwnProfileAuthorizationTest {
         SecurityContextHolder.getContext().setAuthentication(authentication);
         assertThatThrownBy(() -> controller.updateUser(99L, null)).isInstanceOf(AccessDeniedException.class);
         verifyNoInteractions(users);
+    }
+
+    @Test
+    void batchPreprovisionEndpointsRequireSystemAdmin() {
+        var managerAuth = new UsernamePasswordAuthenticationToken("mgr", "unused",
+                List.of(new SimpleGrantedAuthority("ROLE_RESERVATION_MANAGER")));
+        SecurityContextHolder.getContext().setAuthentication(managerAuth);
+        var dummyCsv = new MockMultipartFile("csv", "users.csv", "text/csv", "学工号,姓名\n".getBytes());
+
+        assertThatThrownBy(() -> controller.downloadPreprovisionTemplate()).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> controller.batchPreprovisionOidcUsers(dummyCsv, null, null, null, null))
+                .isInstanceOf(AccessDeniedException.class);
+        verifyNoInteractions(batchImport);
+
+        var adminAuth = new UsernamePasswordAuthenticationToken("admin", "unused",
+                List.of(new SimpleGrantedAuthority("ROLE_SYSTEM_ADMIN")));
+        SecurityContextHolder.getContext().setAuthentication(adminAuth);
+        when(batchImport.buildCsvTemplate()).thenReturn(new byte[] {1, 2, 3});
+        controller.downloadPreprovisionTemplate();
+        verify(batchImport).buildCsvTemplate();
     }
 }

@@ -27,4 +27,8 @@ public class DirectoryValidationAdvice {
     public ResponseEntity<?> invalidBody(HttpMessageNotReadableException exception) {
         return ResponseEntity.badRequest().body(ApiResponse.error("请求字段不完整或格式错误，请刷新页面后重试；部门上级必须明确选择或留空"));
     }
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<?> uploadTooLarge(org.springframework.web.multipart.MaxUploadSizeExceededException exception) {
+        return ResponseEntity.badRequest().body(ApiResponse.error("上传文件大小超出限制（单文件上限 50MB，整批上限 100MB）"));
+    }
 }

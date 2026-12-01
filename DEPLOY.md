@@ -17,7 +17,7 @@
 | 后端服务 | `/root/resource-manager-1.0.0.jar` | `resource-manager.service` | OpenJDK 21 运行，监听 `127.0.0.1:8080`，Context Path 为 `/api` |
 | 后端扩展配置 | `/etc/systemd/system/resource-manager.service.d/*.conf` | systemd drop-in | `99-58manager-timezone.conf` 设置 `TZ=Asia/Shanghai`；`door-sync.conf` 注入 `DOOR_SERVICE_URL` 与 `DOOR_SERVICE_API_KEY` |
 | 上传与人脸目录 | `/root/uploads`（含 `/root/uploads/avatars`） | 后端静态资源映射 `/api/uploads/**` | 存放线上用户头像与门禁人脸底片，**部署或清理时严禁覆盖或删除** |
-| 前端静态资源 | `/var/www/58manager` | `nginx.service` | 配置位于 `/etc/nginx/sites-available/58manager`（软链至 `sites-enabled/58manager`） |
+| 前端静态资源 | `/var/www/58manager` | `nginx.service` | 配置位于 `/etc/nginx/sites-available/58manager`（软链至 `sites-enabled/58manager`；`/api` 反代建议配置 `client_max_body_size 100m;` 以匹配批量照片导入） |
 | 门禁同步中间件 | `/opt/58manager-middleware/door_sync_service.py` | `door-sync.service` | Python 3 + venv，环境变量位于 `/etc/58manager/door-sync.env`，健康端口 `8766` |
 | 发布与备份归档 | `/root/58manager-releases/<release-id>/` | 目录权限 `0700` | 每次发布的包、清单、`backup/`、发布状态与验收结果均归档于此 |
 
@@ -158,11 +158,13 @@ SET GLOBAL tidb_ddl_enable_fast_reorg = ON;
    确认三个服务均为 `active`、`NRestarts` 为 `0`、本次启动日志无 `ERROR` 或异常堆栈。
 
 2. **本机回环与权限边界校验**：
-   > 注意：Nginx 的 `default` 站点占用了 `default_server`，在本机回环请求前端路由时**必须携带 `Host: 58res.app.itouc.cn`**，否则会命中 `/var/www/html` 返回 `404`。
+   > 注意：Nginx 的 `default` 站点占用了 `default_server`，在本机回环请求前端路由时**必须携带 `Host: 58res.app.itouc.cn`**，否则会命中 `/var/www/html` 返回 `404`；若启用批量照片包上传，请确认站点 Nginx `/api` location 已放开 `client_max_body_size 100m;`。
    ```bash
    curl -fsS -H "Host: 58res.app.itouc.cn" http://127.0.0.1/admin-login -o /dev/null -w "%{http_code}\n"   # 期望 200
    curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8080/api/auth/me                               # 期望 401
-   curl -s -X POST -H "Content-Type: application/json" -d '{}' -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8080/api/users/preprovision-oidc  # 期望 401
+   curl -s -X POST -H "Content-Type: application/json" -d '{}' -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8080/api/users/preprovision-oidc        # 期望 401
+   curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8080/api/users/preprovision-oidc/template      # 期望 401
+   curl -s -X POST -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8080/api/users/preprovision-oidc/batch # 期望 401
    ```
 
 3. **公网 HTTPS 与统一认证入口校验**：
@@ -203,7 +205,13 @@ systemctl is-active resource-manager.service nginx.service door-sync.service
 
 ## 6. 最近发布记录摘要
 
-- **发布批次**：`ouc-id-preprovision-20261130-214904`
+- **发布批次**：`ouc-id-batch-import-20261201-132210`
+- **发布时间**：2026-12-01 13:24（Asia/Shanghai / 05:24 UTC）
+- **发布内容**：上线预置统一认证用户**批量导入**功能（后端 `GET /api/users/preprovision-oidc/template` 与 `POST /api/users/preprovision-oidc/batch`，支持 UTF-8/GB18030 CSV 解析、可选多张照片及 `.zip` 配对包、单行独立事务 `SKIPPED`/`FAILED`/`CREATED` 汇总与失败行导出），调整 `spring.servlet.multipart` 为单文件 `50MB`/整包 `100MB`，并在生产 Nginx `/etc/nginx/sites-available/58manager` 的 `location /api/` 中增加 `client_max_body_size 100m;`。
+- **构建与测试**：本地通过 `mise`（Temurin JDK 17 + Maven 3.9）在 `/tmp` 原生目录运行后端 99 项测试全部通过；前端 34 项测试全部通过并完成 Vite 生产构建（共 62 个产物）。
+- **生产验证**：全量备份 TiDB 快照（22 张表、631 条记录、40,754 bytes，临时凭据文件已自动清理），新后端 PID `25309` 启动零错误、`users.ouc_id` 列就绪、核心表记录数保持一致（`users=50, departments=9, rooms=10, workstations=9, access_controls=10, door_personal_grants=0`），`resource-manager` / `nginx` / `door-sync` 均 `active`；本机回环与公网 HTTPS 路由（`200`）、认证与批量接口权限边界（`401`）、2MB 批量接口请求体透传（本机 Nginx 与公网均为 `401`，无 `413` 拦截）及 OIDC 跳转（`302`）全部验证通过。
+
+- **历史批次**：`ouc-id-preprovision-20261130-214904`
 - **发布时间**：2026-11-30 21:50（Asia/Shanghai / 13:50 UTC）
 - **发布内容**：新增 `users.ouc_id` 学工号字段、统一认证 `ouc_id` 首次登录原地认领（保留预置本地照片不覆盖）、管理员“预置统一认证用户”一步建号上传照片入口及 `DirectoryMutationLock` 并发唯一性保护。
 - **构建与测试**：本地通过 `mise`（Temurin JDK 17.0.21.1 + Maven 3.9.16）运行后端 95 项测试全部通过；前端 30 项测试全部通过并完成 Vite 生产构建（共 62 个产物）。

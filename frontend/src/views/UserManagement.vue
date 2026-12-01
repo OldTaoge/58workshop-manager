@@ -67,6 +67,13 @@
                 </el-button>
                 <el-button
                   :disabled="writesDisabled"
+                  @click="openBatchImportDialog"
+                >
+                  <el-icon><Upload /></el-icon>
+                  <span>批量导入预置用户</span>
+                </el-button>
+                <el-button
+                  :disabled="writesDisabled"
                   @click="handleCreateUser"
                 >
                   <el-icon><Plus /></el-icon>
@@ -1088,6 +1095,335 @@
         ></template
       >
     </el-dialog>
+
+    <!-- 批量导入预置统一认证用户对话框 -->
+    <el-dialog
+      v-model="batchDialogVisible"
+      title="批量导入预置统一认证用户"
+      width="880px"
+      :fullscreen="isMobileViewport"
+      top="5vh"
+      class="management-dialog batch-import-dialog"
+      :close-on-click-modal="false"
+      :close-on-press-escape="!actionSaving"
+      :show-close="!actionSaving"
+    >
+      <div class="batch-import-body" :inert="actionSaving ? '' : undefined">
+        <el-alert
+          v-if="batchError"
+          :title="batchError"
+          type="error"
+          :closable="false"
+          show-icon
+        />
+
+        <template v-if="!batchResult">
+          <el-alert
+            title="按学工号（ouc_id）预置统一认证账号，用户首次扫码或统一认证登录时自动认领；表格中已存在的学工号和错误行将被跳过，不会覆盖原有账号与本地照片；配对上传的照片在首次登录后同样不会被认证平台证件照覆盖。"
+            type="info"
+            :closable="false"
+          />
+
+          <section class="batch-section-card">
+            <div class="batch-section-head">
+              <div>
+                <strong>1. 准备 CSV 名单与默认权限</strong>
+                <p class="directory-note">
+                  支持 UTF-8 与 Excel 导出的 GBK/CSV 格式；单次最多 1000 行。部门可填编码、名称或完整路径（多部门用分号或顿号分隔）。
+                </p>
+              </div>
+              <el-button @click="handleDownloadBatchTemplate">
+                <el-icon><Download /></el-icon>
+                <span>下载 CSV 模板</span>
+              </el-button>
+            </div>
+
+            <div class="management-grid">
+              <el-form-item label="默认角色（表格角色列留空时生效）">
+                <el-select v-model="batchDefaultRole">
+                  <el-option label="预约使用用户" value="RESERVATION_USER" />
+                  <el-option label="预约与使用管理员" value="RESERVATION_MANAGER" />
+                  <el-option label="系统管理员" value="SYSTEM_ADMIN" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="统一加入部门（选填，将与表格部门列合并）">
+                <el-select
+                  v-model="batchDefaultDepartmentIds"
+                  placeholder="可多选默认部门"
+                  multiple
+                  filterable
+                  clearable
+                >
+                  <el-option
+                    v-for="dept in enabledDepartments"
+                    :key="dept.id"
+                    :label="departmentLabel(dept)"
+                    :value="dept.id"
+                  />
+                </el-select>
+              </el-form-item>
+            </div>
+
+            <div class="batch-file-picker">
+              <el-upload
+                ref="batchCsvUploadRef"
+                :auto-upload="false"
+                :show-file-list="false"
+                :on-change="handleBatchCsvSelect"
+                accept=".csv,text/csv"
+              >
+                <el-button type="primary">
+                  <el-icon><Upload /></el-icon>
+                  <span>{{ batchCsvFile ? '重新选择 CSV 文件' : '选择 CSV 文件' }}</span>
+                </el-button>
+              </el-upload>
+              <span v-if="batchCsvFile" class="batch-file-chip">
+                {{ batchCsvFile.name }}（{{ formatFileSize(batchCsvFile.size) }}）
+              </span>
+              <span v-else class="directory-note">尚未选择 CSV 名单文件</span>
+              <el-button
+                v-if="batchCsvFile"
+                link
+                type="danger"
+                @click="clearBatchCsv"
+              >清除</el-button>
+            </div>
+          </section>
+
+          <section class="batch-section-card">
+            <div class="batch-section-head">
+              <div>
+                <strong>2. 可选配对照片（按学工号自动匹配文件名）</strong>
+                <p class="directory-note">
+                  照片命名示例：<code>20260001.jpg</code>（支持 JPG/PNG/GIF/WebP，单张不超过 5MB），或在 CSV 的「照片」列指定文件名；也可直接上传 .zip 照片压缩包（上限 50MB）。
+                </p>
+              </div>
+              <el-button
+                v-if="batchPhotoFiles.length || batchPhotosZipFile"
+                link
+                type="danger"
+                @click="clearBatchPhotos"
+              >清空已选照片</el-button>
+            </div>
+
+            <div class="batch-photo-actions">
+              <el-upload
+                ref="batchPhotosUploadRef"
+                :auto-upload="false"
+                :show-file-list="false"
+                multiple
+                :on-change="handleBatchPhotoSelect"
+                accept="image/jpeg,image/png,image/gif,image/webp"
+              >
+                <el-button>多选照片文件</el-button>
+              </el-upload>
+              <el-upload
+                ref="batchZipUploadRef"
+                :auto-upload="false"
+                :show-file-list="false"
+                :on-change="handleBatchZipSelect"
+                accept=".zip,application/zip,application/x-zip-compressed"
+              >
+                <el-button>上传照片 ZIP 包</el-button>
+              </el-upload>
+              <span v-if="batchPhotoFiles.length" class="batch-file-chip">
+                已选 {{ batchPhotoFiles.length }} 张图片
+              </span>
+              <span v-if="batchPhotosZipFile" class="batch-file-chip">
+                ZIP：{{ batchPhotosZipFile.name }}（{{
+                  batchZipInfo?.supported
+                    ? `识别到 ${batchZipInfo.fileNames.length} 张`
+                    : '上传后由服务端校验'
+                }}）
+              </span>
+            </div>
+          </section>
+
+          <section v-if="batchPreview" class="batch-section-card">
+            <div class="batch-section-head">
+              <strong>3. 导入前实时预检</strong>
+              <div class="batch-stats-tags">
+                <el-tag type="info">共 {{ batchPreview.totalRows }} 行</el-tag>
+                <el-tag type="success">预计导入 {{ batchPreview.createdCount }}</el-tag>
+                <el-tag type="warning">将跳过 {{ batchPreview.skippedCount }}</el-tag>
+                <el-tag type="danger">校验异常 {{ batchPreview.failedCount }}</el-tag>
+                <el-tag
+                  v-if="batchPreview.photoMatchedCount > 0"
+                  type="primary"
+                >已配对照片 {{ batchPreview.photoMatchedCount }}</el-tag>
+              </div>
+            </div>
+
+            <el-alert
+              v-if="batchPreview.error"
+              :title="batchPreview.error"
+              type="error"
+              :closable="false"
+              show-icon
+            />
+            <template v-else>
+              <el-alert
+                v-if="batchPreview.zipPreviewUnsupported"
+                title="当前 ZIP 压缩包格式（如 ZIP64）无法在浏览器内预读取文件名，实际照片配对结果将在提交后由服务端返回。"
+                type="warning"
+                :closable="false"
+              />
+              <el-alert
+                v-if="batchPreview.unmatchedPhotos.length"
+                :title="`以下 ${batchPreview.unmatchedPhotos.length} 张照片未匹配到表格中的学工号或照片列：${batchPreview.unmatchedPhotos.slice(0, 8).join('、')}${batchPreview.unmatchedPhotos.length > 8 ? ' 等' : ''}`"
+                type="warning"
+                :closable="false"
+              />
+              <el-table
+                :data="batchPreview.rows"
+                max-height="300"
+                border
+                stripe
+                size="small"
+                style="width: 100%; margin-top: 10px"
+              >
+                <el-table-column prop="rowNumber" label="行号" width="64" />
+                <el-table-column prop="oucId" label="学工号" min-width="115" />
+                <el-table-column prop="fullName" label="姓名" min-width="95" />
+                <el-table-column label="部门" min-width="130">
+                  <template #default="{ row }">
+                    {{ row.departmentsText || row.rawDepts || '-' }}
+                  </template>
+                </el-table-column>
+                <el-table-column prop="roleLabel" label="角色" min-width="120" />
+                <el-table-column label="配对照片" min-width="120">
+                  <template #default="{ row }">
+                    <el-tag v-if="row.photoMatched" size="small" type="success">
+                      {{ row.photoName }}
+                    </el-tag>
+                    <span v-else>-</span>
+                  </template>
+                </el-table-column>
+                <el-table-column label="预检结论" min-width="200">
+                  <template #default="{ row }">
+                    <el-tag
+                      size="small"
+                      :type="batchRowStatusMeta(row.status).type"
+                      style="margin-right: 6px"
+                    >{{ batchRowStatusMeta(row.status).previewText }}</el-tag>
+                    <span class="batch-row-msg">{{ row.message }}</span>
+                  </template>
+                </el-table-column>
+              </el-table>
+            </template>
+          </section>
+        </template>
+
+        <template v-else>
+          <section class="batch-section-card">
+            <div class="batch-result-summary">
+              <div class="batch-stats-tags">
+                <el-tag type="info">总计 {{ batchResult.totalRows }} 行</el-tag>
+                <el-tag type="success">成功创建 {{ batchResult.createdCount }}</el-tag>
+                <el-tag type="primary">上传照片 {{ batchResult.photoUploadedCount }}</el-tag>
+                <el-tag type="warning">已跳过 {{ batchResult.skippedCount }}</el-tag>
+                <el-tag type="danger">失败 {{ batchResult.failedCount }}</el-tag>
+              </div>
+              <div class="batch-result-filters">
+                <el-button
+                  size="small"
+                  :type="batchResultFilter === 'all' ? 'primary' : ''"
+                  @click="batchResultFilter = 'all'"
+                >全部 ({{ batchResult.rows.length }})</el-button>
+                <el-button
+                  size="small"
+                  :type="batchResultFilter === 'issues' ? 'primary' : ''"
+                  @click="batchResultFilter = 'issues'"
+                >仅跳过与失败 ({{ batchResult.skippedCount + batchResult.failedCount }})</el-button>
+                <el-button
+                  size="small"
+                  :type="batchResultFilter === 'created' ? 'primary' : ''"
+                  @click="batchResultFilter = 'created'"
+                >仅成功 ({{ batchResult.createdCount }})</el-button>
+                <el-button
+                  v-if="batchResult.failedCount > 0"
+                  size="small"
+                  type="warning"
+                  @click="handleDownloadFailedRows"
+                >
+                  <el-icon><Download /></el-icon>
+                  <span>导出失败行 CSV</span>
+                </el-button>
+              </div>
+            </div>
+
+            <el-alert
+              v-if="batchResult.unmatchedPhotos?.length"
+              :title="`以下 ${batchResult.unmatchedPhotos.length} 张照片未匹配到表格中的任何用户，未上传：${batchResult.unmatchedPhotos.slice(0, 10).join('、')}${batchResult.unmatchedPhotos.length > 10 ? ' 等' : ''}`"
+              type="warning"
+              :closable="false"
+            />
+
+            <el-table
+              :data="filteredBatchResultRows"
+              max-height="360"
+              border
+              stripe
+              size="small"
+              style="width: 100%; margin-top: 12px"
+              empty-text="当前筛选下没有记录"
+            >
+              <el-table-column prop="rowNumber" label="行号" width="64" />
+              <el-table-column prop="oucId" label="学工号" min-width="120" />
+              <el-table-column prop="fullName" label="姓名" min-width="100" />
+              <el-table-column label="照片" width="90">
+                <template #default="{ row }">
+                  <el-tag v-if="row.photoUploaded" size="small" type="success">已上传</el-tag>
+                  <span v-else>-</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="结果" width="96">
+                <template #default="{ row }">
+                  <el-tag size="small" :type="batchRowStatusMeta(row.status).type">
+                    {{ batchRowStatusMeta(row.status).resultText }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column prop="message" label="明细说明" min-width="220" />
+            </el-table>
+          </section>
+        </template>
+      </div>
+
+      <template #footer>
+        <div class="management-footer">
+          <div class="management-footer-summary" aria-live="polite">
+            <template v-if="!batchResult">
+              <strong>{{ batchCsvFile ? batchCsvFile.name : '请选择 CSV 名单文件' }}</strong>
+              <span>{{
+                batchPreview && !batchPreview.error
+                  ? `预计创建 ${batchPreview.createdCount} 人，跳过 ${batchPreview.skippedCount} 条，异常 ${batchPreview.failedCount} 条`
+                  : '下载模板后填入成员名单，可选多选照片或 ZIP 包按学工号自动配对'
+              }}</span>
+            </template>
+            <template v-else>
+              <strong>导入完成</strong>
+              <span>新增 {{ batchResult.createdCount }} 人（含照片 {{ batchResult.photoUploadedCount }} 张），已跳过 {{ batchResult.skippedCount }} 条，失败 {{ batchResult.failedCount }} 条</span>
+            </template>
+          </div>
+          <div class="management-actions">
+            <template v-if="!batchResult">
+              <el-button :disabled="actionSaving" @click="batchDialogVisible = false">取消</el-button>
+              <el-button
+                type="primary"
+                :loading="actionSaving"
+                :disabled="!batchCsvFile || Boolean(batchPreview?.error)"
+                @click="handleSubmitBatchImport"
+              >开始批量导入</el-button>
+            </template>
+            <template v-else>
+              <el-button @click="resetForNextBatch">继续导入</el-button>
+              <el-button type="primary" @click="batchDialogVisible = false">完成</el-button>
+            </template>
+          </div>
+        </div>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -1132,7 +1468,9 @@ import {
   Refresh,
   Search,
   Folder,
-  Document
+  Document,
+  Upload,
+  Download
 } from '@element-plus/icons-vue'
 import { useSingleFlight } from '@/composables/useSingleFlight'
 import { useRouteFilters } from '@/composables/useRouteFilters'
@@ -1148,12 +1486,22 @@ import {
   descendantCount,
   syncPresentation
 } from '@/utils/directory'
+import {
+  MAX_ZIP_BYTES,
+  buildPreprovisionCsvTemplate,
+  decodeCsvBuffer,
+  extractZipImageNames,
+  previewBatchPreprovision,
+  mergeResultRowsWithPreview,
+  buildFailedRowsCsv
+} from '@/utils/userImport'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import {
   getUsers,
   createUser,
   preprovisionOidcUser,
+  batchPreprovisionOidcUsers,
   uploadUserAvatar,
   updateUser,
   deleteUser,
@@ -1649,6 +1997,235 @@ const handlePreprovisionOidcUser = () => {
   changePassword.value = false
   userDialogVisible.value = true
 }
+
+const isMobileViewport = ref(window.innerWidth < 768)
+const updateMobileViewport = () => {
+  isMobileViewport.value = window.innerWidth < 768
+}
+const batchDialogVisible = ref(false)
+const batchError = ref('')
+const batchDefaultRole = ref('RESERVATION_USER')
+const batchDefaultDepartmentIds = ref([])
+const batchCsvFile = ref(null)
+const batchCsvText = ref('')
+const batchPhotoFiles = ref([])
+const batchPhotosZipFile = ref(null)
+const batchZipInfo = ref(null)
+const batchResult = ref(null)
+const batchResultFilter = ref('all')
+const batchCsvUploadRef = ref()
+const batchPhotosUploadRef = ref()
+const batchZipUploadRef = ref()
+
+const enabledDepartments = computed(() =>
+  departments.value.filter((dept) => departmentAvailable(dept))
+)
+const batchPreview = computed(() => {
+  if (!batchCsvFile.value || batchResult.value) return null
+  return previewBatchPreprovision({
+    csvText: batchCsvText.value,
+    existingUsers: users.value,
+    departments: departments.value,
+    defaultRole: batchDefaultRole.value,
+    defaultDepartmentIds: batchDefaultDepartmentIds.value,
+    photoFiles: batchPhotoFiles.value,
+    zipInfo: batchZipInfo.value
+  })
+})
+const filteredBatchResultRows = computed(() => {
+  const rows = batchResult.value?.rows || []
+  if (batchResultFilter.value === 'issues') {
+    return rows.filter(
+      (row) => row.status === 'FAILED' || row.status === 'SKIPPED'
+    )
+  }
+  if (batchResultFilter.value === 'created') {
+    return rows.filter((row) => row.status === 'CREATED')
+  }
+  return rows
+})
+
+const batchRowStatusMeta = (status) => {
+  if (status === 'CREATED') {
+    return { type: 'success', previewText: '可导入', resultText: '已创建' }
+  }
+  if (status === 'SKIPPED') {
+    return { type: 'warning', previewText: '将跳过', resultText: '已跳过' }
+  }
+  return { type: 'danger', previewText: '有误', resultText: '失败' }
+}
+
+const formatFileSize = (bytes) => {
+  if (!bytes && bytes !== 0) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
+const downloadCsvText = (content, filename) => {
+  const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+}
+
+const clearBatchCsv = () => {
+  batchCsvFile.value = null
+  batchCsvText.value = ''
+  batchError.value = ''
+  batchCsvUploadRef.value?.clearFiles?.()
+}
+
+const clearBatchPhotos = () => {
+  batchPhotoFiles.value = []
+  batchPhotosZipFile.value = null
+  batchZipInfo.value = null
+  batchPhotosUploadRef.value?.clearFiles?.()
+  batchZipUploadRef.value?.clearFiles?.()
+}
+
+const resetBatchImportState = (keepDefaults = false) => {
+  clearBatchCsv()
+  clearBatchPhotos()
+  batchResult.value = null
+  batchResultFilter.value = 'all'
+  if (!keepDefaults) {
+    batchDefaultRole.value = 'RESERVATION_USER'
+    batchDefaultDepartmentIds.value = []
+  }
+}
+
+const openBatchImportDialog = () => {
+  if (writesDisabled.value) return
+  resetBatchImportState(false)
+  batchDialogVisible.value = true
+}
+
+const resetForNextBatch = () => {
+  resetBatchImportState(true)
+}
+
+const handleDownloadBatchTemplate = () => {
+  downloadCsvText(
+    buildPreprovisionCsvTemplate(departments.value),
+    'preprovision-users-template.csv'
+  )
+}
+
+const handleDownloadFailedRows = () => {
+  const rows = batchResult.value?.rows || []
+  downloadCsvText(buildFailedRowsCsv(rows), 'preprovision-failed-rows.csv')
+}
+
+const handleBatchCsvSelect = async (uploadFile) => {
+  const rawFile = uploadFile?.raw
+  if (!rawFile) return
+  if (
+    !/\.csv$/i.test(rawFile.name || '') &&
+    rawFile.type &&
+    !rawFile.type.toLowerCase().includes('csv')
+  ) {
+    ElMessage.warning('请选择 .csv 格式的文件')
+    return
+  }
+  if (rawFile.size > MAX_ZIP_BYTES) {
+    ElMessage.error('CSV 文件大小不能超过 50MB')
+    return
+  }
+  batchError.value = ''
+  try {
+    const buffer = await rawFile.arrayBuffer()
+    batchCsvFile.value = rawFile
+    batchCsvText.value = decodeCsvBuffer(buffer)
+  } catch (error) {
+    ElMessage.error(`读取 CSV 文件失败：${error?.message || '未知错误'}`)
+  }
+}
+
+const handleBatchPhotoSelect = (uploadFile) => {
+  const rawFile = uploadFile?.raw
+  if (!rawFile) return
+  if (rawFile.size > MAX_ZIP_BYTES) {
+    ElMessage.error(`${rawFile.name}：单个文件超出 50MB 上传上限，已忽略`)
+    return
+  }
+  if (rawFile.size > 5 * 1024 * 1024) {
+    ElMessage.warning(`${rawFile.name} 超过 5MB，将在导入预检中标记为失败`)
+  }
+  const key = (rawFile.name || '').toLowerCase()
+  const next = batchPhotoFiles.value.filter(
+    (item) => (item.name || '').toLowerCase() !== key
+  )
+  next.push(rawFile)
+  batchPhotoFiles.value = next
+}
+
+const handleBatchZipSelect = async (uploadFile) => {
+  const rawFile = uploadFile?.raw
+  if (!rawFile) return
+  if (!/\.zip$/i.test(rawFile.name || '')) {
+    ElMessage.error('请选择 .zip 格式的照片压缩包')
+    return
+  }
+  if (rawFile.size > MAX_ZIP_BYTES) {
+    ElMessage.error('照片压缩包大小不能超过 50MB')
+    return
+  }
+  batchError.value = ''
+  try {
+    const buffer = await rawFile.arrayBuffer()
+    batchPhotosZipFile.value = rawFile
+    batchZipInfo.value = extractZipImageNames(buffer)
+  } catch {
+    batchPhotosZipFile.value = rawFile
+    batchZipInfo.value = { supported: false, fileNames: [] }
+  }
+}
+
+const handleSubmitBatchImport = guardAction(async () => {
+  batchError.value = ''
+  if (!batchCsvFile.value) {
+    batchError.value = '请先选择要导入的 CSV 名单文件'
+    return
+  }
+  if (batchPreview.value?.error) {
+    batchError.value = batchPreview.value.error
+    return
+  }
+  const previewSnapshot = batchPreview.value?.rows || []
+  try {
+    const response = await batchPreprovisionOidcUsers({
+      csv: batchCsvFile.value,
+      photos: batchPhotoFiles.value,
+      photosZip: batchPhotosZipFile.value,
+      defaultRole: batchDefaultRole.value,
+      defaultDepartmentIds: batchDefaultDepartmentIds.value
+    })
+    const resultData = response.data || {}
+    batchResult.value = {
+      ...resultData,
+      rows: mergeResultRowsWithPreview(resultData.rows || [], previewSnapshot)
+    }
+    batchResultFilter.value = 'all'
+    if (resultData.failedCount > 0) {
+      ElMessage.warning(
+        response.message ||
+          `导入完成：新增 ${resultData.createdCount} 人，失败 ${resultData.failedCount} 条`
+      )
+    } else {
+      ElMessage.success(response.message || '批量导入完成')
+    }
+    await afterMutation()
+  } catch (error) {
+    batchError.value = errorText(error, '批量导入失败，请检查文件后重试')
+    notifyError(error)
+  }
+})
 const handleCreateUser = () => {
   if (writesDisabled.value) return
   clearPendingAvatar()
@@ -2043,6 +2620,7 @@ const getRoleType = (role) =>
 const formatDate = formatDateTime
 
 onMounted(async () => {
+  window.addEventListener('resize', updateMobileViewport)
   if (!isSystemAdmin.value) {
     await router.replace('/')
     return
@@ -2056,6 +2634,7 @@ onMounted(async () => {
 })
 onUnmounted(() => {
   disposed = true
+  window.removeEventListener('resize', updateMobileViewport)
   clearPendingAvatar()
   directoryRequests.invalidate()
   detailRequests.invalidate()
@@ -2162,6 +2741,66 @@ onUnmounted(() => {
   align-items: center;
   gap: 16px;
   flex-wrap: wrap;
+}
+
+.batch-import-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.batch-section-card {
+  padding: 16px 18px;
+  border: 1px solid #e7ebf1;
+  border-radius: 10px;
+  background: #fafbfd;
+}
+
+.batch-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.batch-section-head strong {
+  color: #2e394a;
+  font-size: 14px;
+}
+
+.batch-file-picker,
+.batch-photo-actions,
+.batch-stats-tags,
+.batch-result-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.batch-result-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.batch-file-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: #eef4fd;
+  color: #2463bd;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.batch-row-msg {
+  font-size: 12px;
+  color: #4a5568;
 }
 
 .header-card {
